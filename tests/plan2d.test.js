@@ -342,3 +342,27 @@ test('feeds: a pen or drag knife draws at a steady feed, with no RPM', () => {
   const mill = N.normalizeTools(LIBRARY).find((t) => N.spins(t));
   assert.ok(N.feeds(mill, 'mdf', 'balanced').rpm > 0);
 });
+
+// A laser: M4 with the beam off (S0) on every travel, at the stock's top the
+// whole time, one pass per pass asked for, no tabs, and no M3.
+test('G-code: a laser cuts at its focus with M4, S0 travels and its passes', () => {
+  const lib = N.normalizeTools([...LIBRARY, { id: 31, toolId: 31, name: 'K60', type: 'laser', diameter: 0.2 }]);
+  const laser = lib.find((t) => t.name === 'K60');
+  assert.equal(laser.kind, 'laser');
+  assert.equal(N.normalizeTools([{ id: 32, name: 'Diode laser module', type: 'flat', diameter: 0.2 }])[0].kind, 'laser');
+  const f = N.feeds(laser, 'mdf', 'balanced', { maxRpm: 1000 }, { power: 50, speed: 500, passes: 3 });
+  assert.deepEqual([f.rpm, f.feed, f.laser.power, f.laser.s, f.laser.passes], [0, 500, 50, 500, 3]);
+  const ply = N.feeds(laser, 'softwood', 'balanced', { maxRpm: 1000 }, null, 3);
+  assert.deepEqual([ply.feed, ply.laser.power, ply.laser.passes, ply.laser.guess], [400, 90, 2, false]);
+  assert.equal(N.feeds(laser, 'aluminum', 'balanced', {}).laser.guess, true);
+  const op = { enabled: true, label: 'Cut', tool: laser, feeds: f, moves: [
+    { x: 10, y: 10, z: 5, r: true }, { x: 10, y: 10, z: -2, f: 500 }, { x: 20, y: 10, z: -2, f: 500 }, { x: 20, y: 20, z: -2, f: 500 },
+    { x: 20, y: 20, z: 5, r: true },
+  ] };
+  const p = { zero: { x: 0, y: 0, z: 0 }, stock: { width: 50, depth: 50, thickness: 6, top: 6 }, job: { material: 'mdf', finish: 'balanced', zero: { xy: 'front-left', z: 'top' } }, ops: [op] };
+  const g = N.gcode(p);
+  assert.ok(/\nM4 S0\n/.test(g) && !/\bM3\b/.test(g));
+  assert.equal((g.match(/ S500/g) || []).length, 3, 'power on once per pass');
+  assert.ok(!/G1[^\n]*Z/.test(g), 'no Z move with the beam on');
+  assert.ok(g.includes(' S0') && g.trimEnd().endsWith('M30'));
+});

@@ -245,6 +245,13 @@
   .ncc-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
   @container (max-width: 820px) { .ncc-pair { grid-template-columns: minmax(0, 1fr); } }
   .ncc-op.off { opacity: .55; }
+  .ncc-op { flex-wrap: wrap; }
+  .ncc-ops > .ncc-op.laser { flex: 0 0 auto; max-height: none; }
+  .ncc-laser { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; padding-left: 58px; }
+  .ncc-laser-f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--color-text-secondary); }
+  .ncc-laser-f input { width: 96px !important; }
+  .ncc-laser-f small { font-size: 11px; }
+  .ncc-laser .ncc-row-sub { flex: 1 1 260px; margin: 0; }
   .ncc-op-icon { width: 42px; height: 42px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
   .ncc-op-text { flex: 1; min-width: 0; }
   .ncc-op-title { font-weight: 600; font-size: 16px; }
@@ -283,7 +290,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.4-mwzxxcd1';
+  var BUILD = '0.1.4-mwzy3eq0';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.tmuka.nccut2d/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncc-root');

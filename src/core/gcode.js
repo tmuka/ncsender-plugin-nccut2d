@@ -50,16 +50,24 @@ export function gcode(p, opts = {}) {
       if (tool) lines.push('M5');
       lines.push(safeZ, `M6 T${toolNumber(op.tool, numbering)}`, comment(op.tool.name));
       tool = op.tool;
-      floor = !spins(op.tool) && op.tool.fluteLength > 0 ? top - op.tool.fluteLength : -Infinity;
-      if (spins(op.tool)) {
+      floor = !spins(op.tool) && op.tool.kind !== 'laser' && op.tool.fluteLength > 0 ? top - op.tool.fluteLength : -Infinity;
+      if (op.tool.kind === 'laser') {
+        // Dynamic power (M4): the beam follows the feed. Off (S0) until a cut.
+        lines.push(comment('Laser: needs laser mode ($32=1). Test on scrap. Never leave it running unattended.'), 'M4 S0');
+      } else if (spins(op.tool)) {
         lines.push(`M3 S${op.feeds.rpm}`);
         if (spindleDelay > 0) lines.push(`G4 P${spindleDelay}`);
       } else lines.push(comment('No spindle: this tool does not spin'));
       last = {}; feed = null; mode = null;
     }
     lines.push(comment(`${op.label}${op.detail ? ': ' + op.detail : ''}`));
-    for (const m of op.moves) {
-      const x = num(m.x - z0.x), y = num(m.y - z0.y), z = num(Math.max(m.z, floor) - z0.z);
+    // A laser stays at its focus (the stock's top): Z never moves with the
+    // beam on, whatever depth the plan shows. Each pass repeats the path.
+    const laser = op.tool.kind === 'laser' ? op.feeds.laser : null;
+    if (laser) lines.push(comment(`${laser.power}% (S${laser.s} of ${laser.maxS}), ${Math.round(op.feeds.feed)} mm/min, ${laser.passes} pass${laser.passes > 1 ? 'es' : ''}`));
+    let beam = false;
+    for (const m of laser ? Array.from({ length: laser.passes }, () => op.moves).flat() : op.moves) {
+      const x = num(m.x - z0.x), y = num(m.y - z0.y), z = num((laser ? top : Math.max(m.z, floor)) - z0.z);
       // A rapid never moves sideways and down at once: across first, then
       // down (going up: up first). After a tool change Z is unknown, so the
       // first rapid always goes across at the safe height before coming down.
@@ -67,7 +75,7 @@ export function gcode(p, opts = {}) {
         const down = last.z === undefined || +z < +last.z;
         const steps = down ? [`X${x} Y${y}`, `Z${z}`] : [`Z${z}`, `X${x} Y${y}`];
         for (const st of steps) { lines.push(`${mode === 'G0' ? '' : 'G0 '}${st}`); mode = 'G0'; }
-        last = { x, y, z };
+        last = { x, y, z }; beam = false;
         continue;
       }
       // Nowhere to go (a pass clamped to the floor above): no bare F line
@@ -78,11 +86,16 @@ export function gcode(p, opts = {}) {
       if (y !== last.y) line += ` Y${y}`;
       if (z !== last.z) line += ` Z${z}`;
       if (!m.r && m.f !== feed) { line += ` F${Math.round(m.f)}`; feed = m.f; }
+      if (laser) {
+        // Beam off on every travel (S0), on at the pass's power for a cut
+        if (m.r && beam) { line += ' S0'; beam = false; } else if (!m.r && !beam) { line += ` S${laser.s}`; beam = true; }
+      }
       line = line.trim();
       if (!line || line === g) continue;
       lines.push(line);
       mode = g; last = { x, y, z };
     }
+    if (beam) lines.push('S0');
   }
   lines.push('M5', safeZ, 'M30', '');
   return lines.join('\n');
@@ -103,6 +116,7 @@ export function runTime(p, { maxRapid = 5000, spindleDelay = 3, toolChange = 30 
       }
       prev = m;
     }
+    opSec *= op.feeds?.laser?.passes || 1;
     op.seconds = opSec;
     sec += opSec;
   }

@@ -11,7 +11,7 @@
 //   'off'
 // and depth is in mm, or null for through (the stock and the break-through).
 import * as C from './clip.js';
-import { feeds, tabDefaults, materialKey, FINISHES, LOW_SPINDLE_MAX } from './tools.js';
+import { feeds, tabDefaults, materialKey, MATERIALS, FINISHES, LOW_SPINDLE_MAX } from './tools.js';
 import { len } from './units.js';
 import { partLevels, sweptArea, inArea } from './mesh2d.js';
 import { tabSpots } from './paths.js';
@@ -114,6 +114,8 @@ export function defaultJob(a, thickness = 6) {
     groups: {}, layers: {}, shapes: {},
     depths: { pocket: 3, online: 1 },
     disabled: {}, toolOverride: {},
+    // A laser's power, speed and passes by tool id
+    laser: {},
   };
 }
 
@@ -336,7 +338,7 @@ export function plan2d(a, tools, job, limits = {}) {
     const over = job.toolOverride?.[op.id];
     if (over) { const t = tools.find((x) => x.id === over); if (t) op.tool = t; }
     op.enabled = !job.disabled?.[op.id];
-    op.feeds = feeds(op.tool, job.material, job.finish, limits);
+    op.feeds = feeds(op.tool, job.material, job.finish, limits, job.laser?.[op.tool.id], op.zTop - Math.max(op.zBottom, 0));
   }
 
   // Add Chamfer to top surfaces (ncCAM's option): a V-bit along the top
@@ -352,8 +354,15 @@ export function plan2d(a, tools, job, limits = {}) {
   // A through cut-out without tabs at its last pass lets the part move
   const tabbed = job.tabs.enabled ? job : { ...job, tabs: { ...job.tabs, enabled: false } };
   const analysis = { top: T, size: [a.size[0], a.size[1], T] };
+  // A laser: it needs grblHAL's laser mode, and its settings are only a start
+  const lasers = ops.filter((o) => o.enabled && o.tool.kind === 'laser');
+  if (lasers.length) {
+    if (limits.laserMode === false) warnings.push({ kind: 'lasermode', text: 'Laser mode is off ($32=0). The beam would stay on through every move. Turn it on ($32=1) before loading this program.' });
+    if (lasers.some((o) => o.feeds.laser.guess)) warnings.push({ kind: 'laser', text: `No laser settings for ${(MATERIALS[job.material] || {}).name || job.material}: power, speed and passes are a guess. Test on scrap.` });
+    warnings.push({ kind: 'laser', text: 'A laser can start a fire. Never leave it running unattended; use air assist where you can. Tabs are skipped: a laser-cut part falls free.' });
+  }
   // A laser's 0-1000 left in $30, say: every bit would run (and feed) that slow
-  if (limits.maxRpm > 0 && limits.maxRpm < LOW_SPINDLE_MAX) warnings.push({ kind: 'spindle', text: `Spindle max is ${Math.round(limits.maxRpm)} RPM (${limits.source || '$30'}), so every bit is planned at ${Math.round(limits.maxRpm)} RPM and its feed slowed to match. If the spindle goes faster, ${String(limits.source || '$').startsWith('$') ? 'set its maximum in Firmware settings' : 'check its settings in the drive and in Firmware settings'}.` });
+  if (!(lasers.length && lasers.length === ops.filter((o) => o.enabled).length) && limits.maxRpm > 0 && limits.maxRpm < LOW_SPINDLE_MAX) warnings.push({ kind: 'spindle', text: `Spindle max is ${Math.round(limits.maxRpm)} RPM (${limits.source || '$30'}), so every bit is planned at ${Math.round(limits.maxRpm)} RPM and its feed slowed to match. If the spindle goes faster, ${String(limits.source || '$').startsWith('$') ? 'set its maximum in Firmware settings' : 'check its settings in the drive and in Firmware settings'}.` });
   return { analysis, stock, zero: zeroPoint(stock, job.zero), ops, warnings, job: tabbed, limits };
 }
 
