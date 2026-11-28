@@ -172,9 +172,21 @@ export function spindleRange(settings = {}, spindles = []) {
 // Below this, a Spindle max is a laser's or a mistake, not a router's
 export const LOW_SPINDLE_MAX = 5000;
 
+// A pen or drag knife doesn't spin and takes no chip, so the router formula
+// (150 mm/min for a 0.25 mm knife) doesn't fit. As QuickCut does: 75 in/min
+// (1905 mm/min) times the Finish (Fast 1.15, Smooth 0.85), held to the
+// machine's max feed; the plunge 30% of it (at least 60, within $112); the
+// whole depth in one pass (the program holds it to the tool's flute length).
+export const DRAW_FEED = 1905;
+
 export function feeds(tool, material, finish, limits = {}) {
   const m = MATERIALS[material] || MATERIALS.mdf;
   const f = FINISHES[finish] || FINISHES.balanced;
+  if (!spins(tool)) {
+    const feed = Math.round(Math.min(limits.maxFeed || Infinity, DRAW_FEED * f.feed));
+    const plunge = Math.round(Math.min(limits.maxPlunge || Infinity, Math.max(60, feed * 0.3)));
+    return { rpm: 0, feed, plunge, stepdown: tool.fluteLength > 0 ? tool.fluteLength : 1000, stepover: Math.max(0.05, tool.diameter), rampAngle: m.ramp };
+  }
   const maxRpm = limits.maxRpm || 24000, minRpm = limits.minRpm || 0;
   const rpm = Math.round(Math.min(maxRpm, Math.max(minRpm, m.rpm)));
   const chip = Math.min(m.maxChip, m.chip * tool.diameter);

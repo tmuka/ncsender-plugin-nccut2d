@@ -328,3 +328,17 @@ test('G-code: a pen or drag knife goes no lower than its Max plunge', () => {
   const g = N.gcode({ ...p, ops: [{ ...op(lib[1]), moves: deeper }] });
   assert.ok(!/^(G[01] )?F\d+$/m.test(g), g);
 });
+
+// A pen or drag knife has no RPM and no chip: it draws at a steady feed, not
+// the router formula's 150 mm/min floor (6 ipm on the Pi for a 0.25 mm knife); as QuickCut: 1905 mm/min, plunge 30%.
+test('feeds: a pen or drag knife draws at a steady feed, with no RPM', () => {
+  const knife = N.normalizeTools([{ id: 22, toolId: 22, name: 'Drag knife', type: 'drag-knife', diameter: 0.25 }])[0];
+  const f = N.feeds(knife, 'mdf', 'balanced', { minRpm: 1200, maxRpm: 1200 });
+  assert.equal(f.rpm, 0);
+  assert.equal(f.feed, 1905);
+  assert.equal(f.plunge, 572);
+  assert.equal(N.feeds(knife, 'mdf', 'balanced', { maxFeed: 600, maxPlunge: 100 }).feed, 600);
+  assert.equal(N.feeds(knife, 'mdf', 'balanced', { maxFeed: 600, maxPlunge: 100 }).plunge, 100);
+  const mill = N.normalizeTools(LIBRARY).find((t) => N.spins(t));
+  assert.ok(N.feeds(mill, 'mdf', 'balanced').rpm > 0);
+});
