@@ -24,7 +24,10 @@ export class HeightMap {
 export function toolStamp(tool, cell) {
   // A thread mill's tooth cuts under the thread's crests, which a height
   // grid can't show: seen from above it is its neck
-  const r = (tool.kind === 'threadmill' ? tool.neck : tool.diameter) / 2;
+  let r = (tool.kind === 'threadmill' ? tool.neck : tool.diameter) / 2;
+  // A pen or drag knife leaves a hairline that a grid this size can't show
+  // from above: the preview draws it three cells wide
+  if (tool.kind === 'pen' || tool.kind === 'drag knife') r = Math.max(r, cell * 1.5);
   const n = Math.ceil(r / cell);
   const out = [];
   for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {

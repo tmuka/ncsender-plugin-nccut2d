@@ -500,17 +500,6 @@ export class Viewer {
       this.tool.remove(c);
       c.traverse((m) => { m.geometry?.dispose(); m.material?.dispose(); });
     }
-    // A laser: a module with a lens and a thin red beam down to the focus
-    if (tool.kind === 'laser') {
-      const bodyM = new THREE.MeshStandardMaterial({ color: 0x2f3640, metalness: 0.5, roughness: 0.5 });
-      const lens = new THREE.MeshStandardMaterial({ color: 0xff3b30, emissive: 0xff3b30, emissiveIntensity: 0.6, transparent: true, opacity: 0.85 });
-      const body = new THREE.Mesh(new THREE.BoxGeometry(14, 14, 30), bodyM);
-      body.position.z = 10 + 15;
-      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 10, 12), lens);
-      beam.rotation.x = Math.PI / 2; beam.position.z = 5;
-      this.tool.add(body, beam);
-      return;
-    }
     // A pen or drag knife is a hairline at its real size: draw a holder with
     // a pointed tip you can see, its point at the tool's tip.
     if (tool.kind === 'pen' || tool.kind === 'drag knife') {

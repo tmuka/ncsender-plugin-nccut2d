@@ -23,14 +23,12 @@ const ENDMILL_TYPES = new Set(['flat', 'flat end mill', 'endmill', 'end mill', '
 // Tools that don't spin. ncSender (with the drag-knife and pen types)
 // refuses M3/M4 while one is loaded and stops the job, so their program
 // leaves the spindle off. Older ncSender just carries the type along.
-export const NO_SPINDLE = new Set(['pen', 'drag knife', 'laser']);
+export const NO_SPINDLE = new Set(['pen', 'drag knife']);
 export const spins = (tool) => !NO_SPINDLE.has(tool.kind ?? toolKind(tool));
 
 export function toolKind(tool) {
   const t = String(tool.type || '').toLowerCase().replace(/[-_]/g, ' ');
   if (NO_SPINDLE.has(t)) return t;
-  // A laser module: its type, or a library that files one as another type with "laser" in the name
-  if (t.startsWith('laser') || /\blaser\b/i.test(tool.name || '')) return 'laser';
   // Shaped router bits the library files as flat (keyhole, roundover, cove,
   // bowl): they cut a profile, not a wall or a floor
   if (/keyhole|round ?over|\bcove\b|bowl|ogee|dovetail/i.test(tool.name || '')) return 'profile';
@@ -180,43 +178,17 @@ export const LOW_SPINDLE_MAX = 5000;
 // (150 mm/min for a 0.25 mm knife) doesn't fit. As QuickCut does: 75 in/min
 // (1905 mm/min) times the Finish (Fast 1.15, Smooth 0.85), held to the
 // machine's max feed; the plunge 30% of it (at least 60, within $112); the
-// whole depth in one pass (the program holds it to the tool's flute length).
-// All three go straight down at each start, not along a ramp.
+// whole depth in one pass (the program holds it to the tool's flute length),
+// going straight down at each start (rampAngle 60: steeper than 45 plunges).
 export const DRAW_FEED = 1905;
-const STRAIGHT_ENTRY = 60; // degrees: steeper than 45 plunges straight down
 
-// A laser's cut settings by material: [speed mm/min, power %, passes] for the
-// thickness given, from ncLaser's material table (the cut role). A starting
-// point to test on scrap, not a promise: every laser and lens differs.
-const LASER_CUT = {
-  ply3: { thick: 3, cut: [400, 90, 2] }, ply6: { thick: 6, cut: [250, 100, 3] },
-  mdf3: { thick: 3, cut: [300, 100, 2] }, acr3: { thick: 3, cut: [300, 95, 1] },
-};
-export const LASER_NOTE = 'Starting settings from ncLaser\u2019s table: test on scrap first.';
-export function laserDefaults(material, depth = 3) {
-  const key = materialKey(material);
-  const p = key === 'acrylic' ? LASER_CUT.acr3 : key === 'mdf' ? LASER_CUT.mdf3 : (key === 'softwood' || key === 'hardwood') ? (depth > 4.5 ? LASER_CUT.ply6 : LASER_CUT.ply3) : null;
-  if (!p) return { speed: 300, power: 100, passes: 1, guess: true };
-  const [speed, power, passes] = p.cut;
-  return { speed, power, passes: passes * Math.max(1, Math.ceil((depth || p.thick) / p.thick - 1e-6)), guess: false };
-}
-
-// over: a laser's power, speed and passes as set in the dialog (job.laser[tool id])
-export function feeds(tool, material, finish, limits = {}, over = null, depth = 3) {
+export function feeds(tool, material, finish, limits = {}) {
   const key = materialKey(material), m = MATERIALS[key];
   const f = FINISHES[finish] || FINISHES.balanced;
-  if (tool.kind === 'laser') {
-    const d = laserDefaults(material, depth), o = over || {};
-    const power = Math.min(100, Math.max(1, Number(o.power) > 0 ? Number(o.power) : d.power));
-    const feed = Math.round(Math.min(limits.maxFeed || Infinity, Number(o.speed) > 0 ? Number(o.speed) : d.speed));
-    const passes = Math.min(50, Math.max(1, Math.round(Number(o.passes) > 0 ? Number(o.passes) : d.passes)));
-    const maxS = limits.maxRpm > 0 ? limits.maxRpm : 1000;
-    return { rpm: 0, feed, plunge: feed, stepdown: 1000, stepover: Math.max(0.05, tool.diameter), rampAngle: STRAIGHT_ENTRY, laser: { power, passes, s: Math.round((power / 100) * maxS), maxS, guess: d.guess } };
-  }
   if (!spins(tool)) {
     const feed = Math.round(Math.min(limits.maxFeed || Infinity, DRAW_FEED * f.feed));
     const plunge = Math.round(Math.min(limits.maxPlunge || Infinity, Math.max(60, feed * 0.3)));
-    return { rpm: 0, feed, plunge, stepdown: tool.fluteLength > 0 ? tool.fluteLength : 1000, stepover: Math.max(0.05, tool.diameter), rampAngle: STRAIGHT_ENTRY };
+    return { rpm: 0, feed, plunge, stepdown: tool.fluteLength > 0 ? tool.fluteLength : 1000, stepover: Math.max(0.05, tool.diameter), rampAngle: 60 };
   }
   const fluteMm = tool.fluteLength > 0 ? tool.fluteLength : 0;
   const s = startingFeeds(tool.diameter, tool.flutes, key, limits, 'average', { fluteMm });

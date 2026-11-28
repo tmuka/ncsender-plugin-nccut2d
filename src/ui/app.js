@@ -129,8 +129,6 @@ export function mountApp(root, host, engine) {
     const spindles = grblHal && idle ? N.parseSpindles(await N.askSpindles({ base: host.base })) : [];
     S.limits = { ...N.spindleRange(fs, spindles), maxFeed: Math.min(val('110') || Infinity, val('111') || Infinity, Infinity), maxPlunge: val('112') || undefined };
     if (!Number.isFinite(S.limits.maxFeed)) delete S.limits.maxFeed;
-    // $32: grblHAL's laser mode (1 on). Unknown when the controller doesn't say.
-    if (fs['32'] && Number.isFinite(parseFloat(fs['32'].value))) S.limits.laserMode = parseFloat(fs['32'].value) === 1;
     // X/Y acceleration (mm/s2): how fast it can go round a narrow hole
     const accel = Math.min(val('120') || Infinity, val('121') || Infinity);
     if (Number.isFinite(accel)) S.limits.accel = accel;
@@ -613,12 +611,11 @@ export function mountApp(root, host, engine) {
     if (!p) return busyBox('Planning\u2026', 'position: static; flex: 1');
     const rows = p.ops.map((o) => {
       const choices = toolChoices(o);
-      return `<div class="ncc-op ${o.enabled ? '' : 'off'} ${S.focusOp === o.id ? 'focus' : ''} ${o.tool.kind === 'laser' ? 'laser' : ''}" data-focus="${o.id}">
+      return `<div class="ncc-op ${o.enabled ? '' : 'off'} ${S.focusOp === o.id ? 'focus' : ''}" data-focus="${o.id}">
         <div class="ncc-op-icon" style="background: color-mix(in srgb, ${OP_COLORS[o.kind]} 16%, transparent); color: ${OP_COLORS[o.kind]}">${ICONS[o.kind] || ICONS.pocket}</div>
         <div class="ncc-op-text"><div class="ncc-op-title">${esc(o.label)}</div><div class="ncc-op-sub ncc-mono">${esc(o.detail)}</div></div>
         <select class="ncc-select" data-tool="${o.id}" aria-label="Tool for ${esc(o.label)}">${choices.map((t) => `<option value="${t.id}" ${t.id === o.tool.id ? 'selected' : ''}>T${N.toolNumber(t, S.numbering)} \u00b7 ${esc(t.name)}</option>`).join('')}</select>
         <button class="ncc-toggle" type="button" role="switch" aria-checked="${o.enabled}" aria-label="${esc(o.label)}" data-op="${o.id}"></button>
-        ${o.tool.kind === 'laser' ? laserFields(o) : ''}
       </div>`;
     }).join('');
     const used = N.toolsUsed(p);
@@ -678,15 +675,8 @@ export function mountApp(root, host, engine) {
       </div>`;
   }
 
-  // A laser's settings, shared by every cut it makes in this job
-  function laserFields(o) {
-    const l = o.feeds.laser, id = o.tool.id;
-    const f = (key, label, value, unit, step) => `<label class="ncc-laser-f"><span>${label}</span><input class="ncc-input ncc-mono" type="number" inputmode="decimal" min="${step}" step="${step}" data-laser="${key}" data-laser-tool="${id}" value="${value}" aria-label="${label} for ${esc(o.tool.name)}"><small>${unit}</small></label>`;
-    return `<div class="ncc-laser">${f('power', 'Power', l.power, '%', 1)}${f('speed', 'Speed', Math.round(o.feeds.feed), 'mm/min', 10)}${f('passes', 'Passes', l.passes, '', 1)}<div class="ncc-row-sub">${l.guess ? 'A guess for this material. ' : 'ncLaser\u2019s starting settings. '}Test on scrap: never leave a laser running unattended.</div></div>`;
-  }
-
   function toolChoices(o) {
-    const kinds = o.kind === 'drill' ? ['drill'] : o.kind === 'face' ? ['surfacing', 'flat'] : o.kind === 'finish3d' ? ['ball', 'flat'] : o.kind === 'chamfer' ? ['vbit', 'chamfer'] : o.kind === 'thread' ? ['threadmill'] : ['online', 'cutout', 'inside'].includes(o.kind) ? ['flat', 'pen', 'drag knife', 'laser'] : ['flat'];
+    const kinds = o.kind === 'drill' ? ['drill'] : o.kind === 'face' ? ['surfacing', 'flat'] : o.kind === 'finish3d' ? ['ball', 'flat'] : o.kind === 'chamfer' ? ['vbit', 'chamfer'] : o.kind === 'thread' ? ['threadmill'] : ['online', 'cutout', 'inside'].includes(o.kind) ? ['flat', 'pen', 'drag knife'] : ['flat'];
     const list = S.tools.filter((t) => kinds.includes(t.kind) && (o.angle == null || Math.abs(t.angle / 2 - o.angle) <= 1.5)).sort((a, b) => b.diameter - a.diameter);
     return list.some((t) => t.id === o.tool.id) ? list : [o.tool, ...list];
   }
@@ -982,7 +972,6 @@ export function mountApp(root, host, engine) {
       items.push(used.every((t) => t.fluteLength)
         ? { state: 'ok', text: 'Every tool is long enough for its depth' }
         : { state: 'info', text: 'Some tools have no cutting length in the Tool Library, so their depth isn’t checked.' });
-      if (p.warnings.some((w) => w.kind === 'lasermode')) items.push({ state: 'bad', text: 'Laser mode is off ($32=0): the beam would stay on through every move. Turn it on, then try again.' });
       const cut = p.ops.find((o) => o.kind === 'cutout' && o.enabled);
       if (cut) items.push({ state: 'ok', text: `The cut-out goes ${L(p.job.throughDepth, S.units === 'in' ? 3 : 1)} into the spoilboard${p.job.tabs.enabled ? `, with ${p.job.tabs.count} tabs` : ''}` });
       if (p.warnings.some((w) => w.kind === 'undercut')) items.push({ state: 'info', text: 'Some features are on the other side. Cut this side, then turn the part over and make a program for that side. Pins (the Spoilboard Toolbox plugin can set them up) put it back in the same place.' });
@@ -1095,12 +1084,6 @@ export function mountApp(root, host, engine) {
     }
     if (t.matches('[data-file]')) return openFile(t.files[0]);
     if (t.matches('[data-recent]')) return t.value && openRecent(t.value);
-    if (t.dataset.laser) {
-      const id = t.dataset.laserTool, v = parseFloat(t.value);
-      if (!(v > 0)) return render();
-      S.job.laser = { ...S.job.laser, [id]: { ...S.job.laser?.[id], [t.dataset.laser]: v } };
-      return changed();
-    }
     if (t.dataset.tool) { S.job.toolOverride[t.dataset.tool] = +t.value || t.value; return changed(); }
     if (t.dataset.size) {
       const k = +t.dataset.size, v = mmOf(t);

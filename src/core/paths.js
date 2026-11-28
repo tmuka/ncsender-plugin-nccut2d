@@ -1061,8 +1061,8 @@ export function toolpaths(p) {
       case 'drill': drill(path, op.centers, fd, zTop, op.zBottom, op.tool.diameter); break;
       case 'thread': threads(path, op, fd, p.job.finish); break;
       // Tabs only where the cut goes through (op.tabs false: none)
-      case 'cutout': cutout(path, op.region, r, fd, zTop, op.zBottom, op.tabs === false || op.tool.kind === 'laser' ? { ...p.job, tabs: { ...p.job.tabs, enabled: false } } : p.job, allowance); break;
-      case 'inside': insideProfile(path, op.loops, r, fd, zTop, op.zBottom, p.job, allowance, op.tabs && op.tool.kind !== 'laser'); break;
+      case 'cutout': cutout(path, op.region, r, fd, zTop, op.zBottom, op.tabs === false ? { ...p.job, tabs: { ...p.job.tabs, enabled: false } } : p.job, allowance); break;
+      case 'inside': insideProfile(path, op.loops, r, fd, zTop, op.zBottom, p.job, allowance, op.tabs); break;
       case 'online': onLine(path, op.lines, fd, zTop, op.zBottom); break;
       // Edges on the model's top stand on any stock left above it (no
       // facing): the same outline, higher (the cut-out and pockets went
