@@ -754,7 +754,8 @@ export function mountApp(root, host, engine) {
     const cell = N.HeightMap.cellFor(p.stock, smallHere() ? 380 * 380 : 520 * 520);
     PLAY.ops = ops;
     PLAY.hm = N.edgeMap(new N.HeightMap(p.stock, cell));
-    PLAY.colors = p.ops.map((o) => new Color(OP_COLORS[o.kind]));
+    // A pen's ink and a drag knife's slit read against any stock: strong, dark marks
+    PLAY.colors = p.ops.map((o) => { const c = new Color(o.tool.kind === 'pen' ? '#1d3fae' : o.tool.kind === 'drag knife' ? '#1a1410' : OP_COLORS[o.kind]); if (o.tool.kind === 'pen' || o.tool.kind === 'drag knife') c.ink = true; return c; });
     PLAY.stamps = p.ops.map((o) => N.toolStamp(o.tool, cell));
     // One list of moves with the time each one ends
     let n = 0;

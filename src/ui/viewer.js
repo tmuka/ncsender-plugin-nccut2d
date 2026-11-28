@@ -449,9 +449,13 @@ export class Viewer {
       pos.array[k * 3 + 2] = H[k];
       const o = hm.op[k];
       if (o) {
-        c.copy(base).lerp(opColors[o - 1], 0.28);
-        // Deeper cuts a little darker, so floors read
-        c.multiplyScalar(0.82 + 0.18 * Math.max(0, Math.min(1, (H[k] - hm.bottom) / Math.max(1, hm.top - hm.bottom))));
+        const oc = opColors[o - 1];
+        if (oc.ink) c.copy(base).lerp(oc, 0.9);
+        else {
+          c.copy(base).lerp(oc, 0.28);
+          // Deeper cuts a little darker, so floors read
+          c.multiplyScalar(0.82 + 0.18 * Math.max(0, Math.min(1, (H[k] - hm.bottom) / Math.max(1, hm.top - hm.bottom))));
+        }
       } else c.copy(base);
       col.array[k * 3] = c.r; col.array[k * 3 + 1] = c.g; col.array[k * 3 + 2] = c.b;
     }
