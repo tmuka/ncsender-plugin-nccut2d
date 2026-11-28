@@ -500,6 +500,19 @@ export class Viewer {
       this.tool.remove(c);
       c.traverse((m) => { m.geometry?.dispose(); m.material?.dispose(); });
     }
+    // A pen or drag knife is a hairline at its real size: draw a holder with
+    // a pointed tip you can see, its point at the tool's tip.
+    if (tool.kind === 'pen' || tool.kind === 'drag knife') {
+      const holder = new THREE.MeshStandardMaterial({ color: tool.kind === 'pen' ? 0x2b3a67 : 0xaab3bc, metalness: 0.6, roughness: 0.4 });
+      const point = new THREE.MeshStandardMaterial({ color: tool.kind === 'pen' ? 0xe5484d : 0xd5dbe1, metalness: 0.85, roughness: 0.3 });
+      const tipH = 6, body = 26, rad = 3.5;
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(rad * 0.55, tipH, 32), point);
+      cone.rotation.x = -Math.PI / 2; cone.position.z = tipH / 2;
+      const bodyMesh = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, body, 32), holder);
+      bodyMesh.rotation.x = Math.PI / 2; bodyMesh.position.z = tipH + body / 2;
+      this.tool.add(cone, bodyMesh);
+      return;
+    }
     const r = tool.diameter / 2;
     const wide = tool.kind === 'surfacing' || r > 6.35;
     const flute = wide ? Math.max(maxDepth + 1, Math.min(8, r * 0.5)) : Math.max(tool.fluteLength || 0, Math.min(25, Math.max(maxDepth + 3, tool.diameter * 2)));
