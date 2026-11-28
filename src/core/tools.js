@@ -1,13 +1,15 @@
 // Tool Library entries as ncCAM uses them, and speeds and feeds per material.
+import { startingFeeds, MATERIALS as FEED_MATERIALS } from 'ncsender-feeds';
 
-export const MATERIALS = {
-  softwood: { name: 'Softwood', note: 'Pine, cedar', rpm: 18000, chip: 0.012, maxChip: 0.25, stepdown: 0.5, stepover: 0.45, ramp: 5 },
-  hardwood: { name: 'Hardwood', note: 'Oak, maple, walnut', rpm: 18000, chip: 0.009, maxChip: 0.2, stepdown: 0.35, stepover: 0.4, ramp: 4 },
-  mdf: { name: 'MDF / Plywood', note: 'Sheet goods', rpm: 18000, chip: 0.012, maxChip: 0.25, stepdown: 0.5, stepover: 0.45, ramp: 5 },
-  plastic: { name: 'Plastic', note: 'Acrylic, HDPE', rpm: 16000, chip: 0.01, maxChip: 0.2, stepdown: 0.3, stepover: 0.4, ramp: 3 },
-  aluminum: { name: 'Aluminum', note: '6061', rpm: 18000, chip: 0.003, maxChip: 0.05, stepdown: 0.1, stepover: 0.25, ramp: 2 },
-  foam: { name: 'Foam', note: 'Tooling board', rpm: 12000, chip: 0.02, maxChip: 0.4, stepdown: 1, stepover: 0.6, ramp: 10 },
-};
+// Speeds and feeds by material come from ncsender-feeds (QuickCut's
+// startingFeeds as a library), so every plugin starts from the same numbers.
+// Change a material there, not here.
+export const MATERIALS = FEED_MATERIALS;
+
+// A material ncCut2D no longer lists, as one it does: Plastic split into
+// HDPE, Acrylic and Polycarbonate.
+const RENAMED = { plastic: 'acrylic' };
+export const materialKey = (m) => RENAMED[m] || (MATERIALS[m] ? m : 'mdf');
 
 // Fast cuts harder and skips the finishing pass; Smooth takes lighter steps.
 export const FINISHES = {
@@ -180,22 +182,23 @@ export const LOW_SPINDLE_MAX = 5000;
 export const DRAW_FEED = 1905;
 
 export function feeds(tool, material, finish, limits = {}) {
-  const m = MATERIALS[material] || MATERIALS.mdf;
+  const key = materialKey(material), m = MATERIALS[key];
   const f = FINISHES[finish] || FINISHES.balanced;
   if (!spins(tool)) {
     const feed = Math.round(Math.min(limits.maxFeed || Infinity, DRAW_FEED * f.feed));
     const plunge = Math.round(Math.min(limits.maxPlunge || Infinity, Math.max(60, feed * 0.3)));
     return { rpm: 0, feed, plunge, stepdown: tool.fluteLength > 0 ? tool.fluteLength : 1000, stepover: Math.max(0.05, tool.diameter), rampAngle: m.ramp };
   }
-  const maxRpm = limits.maxRpm || 24000, minRpm = limits.minRpm || 0;
-  const rpm = Math.round(Math.min(maxRpm, Math.max(minRpm, m.rpm)));
-  const chip = Math.min(m.maxChip, m.chip * tool.diameter);
-  const maxFeed = Math.min(limits.maxFeed || 4000, 4000);
-  const feed = Math.round(Math.min(maxFeed, Math.max(150, rpm * tool.flutes * chip * f.feed)));
+  const fluteMm = tool.fluteLength > 0 ? tool.fluteLength : 0;
+  const s = startingFeeds(tool.diameter, tool.flutes, key, limits, 'average', { fluteMm });
+  const feed = Math.round(Math.min(s.maxFeedMm, Math.max(150, s.feedMm * f.feed)));
+  const stepdown = Math.max(0.05, s.stepMm * f.stepdown);
   return {
-    rpm, feed,
-    plunge: Math.round(Math.max(60, feed * 0.3)),
-    stepdown: Math.max(0.05, tool.diameter * m.stepdown * f.stepdown),
+    rpm: s.rpm, feed,
+    // 30 % of the feed, at most 30 % of the starting feed as the library
+    // does, and within the Z max rate ($112)
+    plunge: Math.round(Math.min(limits.maxPlunge || Infinity, Math.min(limits.maxFeed || 4000, 4000) * 0.3, Math.max(60, feed * 0.3))),
+    stepdown: fluteMm ? Math.min(stepdown, fluteMm) : stepdown,
     stepover: Math.max(0.05, tool.diameter * Math.min(0.9, m.stepover * f.stepover)),
     rampAngle: m.ramp,
   };

@@ -11,7 +11,7 @@
 //   'off'
 // and depth is in mm, or null for through (the stock and the break-through).
 import * as C from './clip.js';
-import { feeds, tabDefaults, FINISHES, LOW_SPINDLE_MAX } from './tools.js';
+import { feeds, tabDefaults, materialKey, FINISHES, LOW_SPINDLE_MAX } from './tools.js';
 import { len } from './units.js';
 import { partLevels, sweptArea, inArea } from './mesh2d.js';
 import { tabSpots } from './paths.js';
@@ -193,6 +193,7 @@ export function zeroPoint(stock, zero) {
 }
 
 export function plan2d(a, tools, job, limits = {}) {
+  job = { ...job, material: materialKey(job.material) };
   const L = (v) => len(v, job.units);
   const stock = stockBox(a, job);
   const T = stock.top;

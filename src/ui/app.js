@@ -208,6 +208,7 @@ export function mountApp(root, host, engine) {
     }
     await engine('load', { shapes });
     const fresh = N.defaultJob(S.a, null);
+    if (keep?.material) keep = { ...keep, material: N.materialKey(keep.material) };
     S.job = keep ? { ...fresh, ...keep, stock: { ...fresh.stock, ...keep.stock, ...(keep.stock?.fit !== false ? { width: fresh.stock.width, depth: fresh.stock.depth } : {}) }, groups: keep.groups || {}, shapes: keep.shapes || {} } : fresh;
     // Shapes are numbered as read: a saved per-shape choice past the end is stale
     for (const i of Object.keys(S.job.shapes)) if (+i >= S.a.shapes.length) delete S.job.shapes[i];
