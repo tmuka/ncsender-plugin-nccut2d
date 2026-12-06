@@ -102,14 +102,24 @@ export function mountApp(root, host, engine) {
   // Whether ncSender runs $SAFEZ; a program waits for the answer (5 s at most)
   const safeZReady = N.ncSenderHasSafeZ(host.base).then((ok) => { S.safeZCommand = ok; });
   (async () => {
-    const [settings, tools, fw, state, mine] = await Promise.all([
+    const [settings, tools, fw, state, mine, plugins] = await Promise.all([
       api.get('/api/settings').catch(() => ({})),
       api.get('/api/tools').catch(() => []),
       api.get('/api/firmware').catch(() => null),
       api.get('/api/server-state').catch(() => null),
       api.get(SETTINGS).catch(() => null),
+      api.get('/api/plugins').catch(() => null),
     ]);
     prefs = mine && typeof mine === 'object' ? mine : {};
+    // Spoilboard Toolbox's stock thickness (its Stock T, saved in its own units), when it is installed and on
+    try {
+      const sbt = (Array.isArray(plugins) ? plugins : plugins?.plugins || []).find((p) => p.id === 'com.tmuka.spoilboard-toolbox');
+      if (sbt && sbt.enabled !== false) {
+        const sb = await api.get('/api/plugins/com.tmuka.spoilboard-toolbox/settings');
+        const t = parseFloat(sb?.stockT);
+        S.stockT = t > 0 ? t * (sb.units === 'imperial' ? 25.4 : 1) : 0;
+      }
+    } catch { S.stockT = 0; }
     S.saveToFm = !!prefs.saveToFileManager;
     S.units = N.units.unitsFrom(settings?.unitsPreference);
     S.numbering = settings?.tool?.numbering === 'toolId' ? 'toolId' : 'slot';
@@ -527,7 +537,7 @@ export function mountApp(root, host, engine) {
     const v = t ? fmt(t) : '';
     return `<div class="ncc-card ${t ? '' : 'ncc-need'}">
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title">Stock thickness</div><div class="ncc-row-sub">${t ? '“Through” cuts go this deep and a little into the spoilboard.' : 'How thick is the board? Measure it: every “through” cut depends on it.'}</div></div>
-        <div style="display: flex; align-items: center; gap: 6px"><input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="Stock thickness (${S.units})" data-thick value="${v}" placeholder="?"><span class="ncc-unit">${S.units}</span></div></div>
+        <div style="display: flex; align-items: center; gap: 6px"><input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="Stock thickness (${S.units})" data-thick value="${v}" placeholder="?"><span class="ncc-unit">${S.units}</span>${S.stockT > 0 ? `<button type="button" class="ncc-pill" data-stock-t title="Use ${fmt(S.stockT)} ${S.units}, the stock thickness in Spoilboard Toolbox. A through cut goes a little deeper." aria-label="Use the stock thickness from Spoilboard Toolbox, ${fmt(S.stockT)} ${S.units}">Stock</button>` : ''}</div></div>
       </div>`;
   }
 
@@ -1024,6 +1034,7 @@ export function mountApp(root, host, engine) {
     if (!t || t.disabled) return;
     const d = t.dataset;
     if (d.go) return go(+d.go);
+    if (d.stockT !== undefined) { if (S.stockT > 0) S.job.stock.thickness = S.stockT; return changed(); }
     if (d.material) { S.job.material = d.material; Object.assign(S.job.tabs, N.tabDefaults(d.material)); return changed(); }
     if (d.zero) { S.job.zero.xy = d.zero; return changed(); }
     if (d.z) { S.job.zero.z = d.z; return changed(); }

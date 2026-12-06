@@ -19,6 +19,8 @@ createServer((req, res) => {
     if (!f || f.includes('..') || !existsSync(f)) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); return res.end(readFileSync(f));
   }
+  if (p === '/api/plugins') return json(res, process.env.SBT ? [{ id: 'com.tmuka.spoilboard-toolbox', enabled: true }] : []);
+  if (p === '/api/plugins/com.tmuka.spoilboard-toolbox/settings') return json(res, { stockT: process.env.SBT, units: process.env.SBT_UNITS || 'metric' });
   if (p === '/api/settings') return json(res, { unitsPreference: process.env.UNITS || 'metric', safeZHeight: -5, tool: { numbering: 'slot' } });
   // $SAFEZ needs ncSender 2.0.228 or Pro 2.0.326: NCSENDER_VERSION=2.0.227 for the old retract
   if (p === '/api/app-info') return json(res, { edition: process.env.EDITION || 'community', kiosk: false });

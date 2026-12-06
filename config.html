@@ -127,6 +127,8 @@
   .nc-step input.ncc-input { min-width: 0; flex: 1 1 0; text-align: center; }
   .nc-step:has(.ncc-depth) { width: 168px; flex: none; }
   /* A button that reads as a link (ncSender's dialog styles win without !important) */
+  .ncc-pill { margin: 0 0 0 4px !important; padding: 0 8px !important; min-height: 0 !important; height: 20px; line-height: 18px; font-size: 12px !important; font-weight: 600; border-radius: 999px !important; cursor: pointer; border: 1px solid color-mix(in srgb, var(--color-accent) 45%, transparent) !important; background: transparent !important; color: var(--color-accent) !important; }
+  .ncc-pill:hover { background: color-mix(in srgb, var(--color-accent) 14%, transparent) !important; }
   .ncc-link { background: none !important; border: 0 !important; padding: 0 !important; margin: 0 !important; color: var(--color-accent) !important; font: inherit !important; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
   .ncc-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .ncc-field label { font-size: 12px; color: var(--color-text-secondary); }
@@ -281,7 +283,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.4-mxby4xh0';
+  var BUILD = '0.1.4-mxc1gvuw';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.tmuka.nccut2d/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncc-root');
