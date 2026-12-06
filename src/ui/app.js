@@ -57,6 +57,8 @@ export function mountApp(root, host, engine) {
   const SETTINGS = '/api/plugins/com.tmuka.nccut2d/settings';
   let prefs = {};
   // false when ncSender didn't keep it
+  // Remember a tab value typed or stepped, to start the next drawing with it
+  const rememberTab = (key) => savePrefs({ tabs: { ...prefs.tabs, [key]: S.job.tabs[key] } });
   const savePrefs = async (patch) => {
     const next = { ...prefs, ...patch };
     try {
@@ -218,6 +220,9 @@ export function mountApp(root, host, engine) {
     }
     await engine('load', { shapes });
     const fresh = N.defaultJob(S.a, null);
+    // What was last typed or chosen carries to the next drawing: the tabs and where Z zero is
+    if (prefs.tabs) for (const k of ['count', 'height', 'length']) if (prefs.tabs[k] > 0) fresh.tabs[k] = prefs.tabs[k];
+    if (prefs.zeroZ === 'top' || prefs.zeroZ === 'bed') fresh.zero.z = prefs.zeroZ;
     if (keep?.material) keep = { ...keep, material: N.materialKey(keep.material) };
     S.job = keep ? { ...fresh, ...keep, stock: { ...fresh.stock, ...keep.stock, ...(keep.stock?.fit !== false ? { width: fresh.stock.width, depth: fresh.stock.depth } : {}) }, groups: keep.groups || {}, shapes: keep.shapes || {} } : fresh;
     // Shapes are numbered as read: a saved per-shape choice past the end is stale
@@ -826,7 +831,7 @@ export function mountApp(root, host, engine) {
     // Speed so the whole job plays in about 40 s at 20x
     // Slow is the machine's own pace, Normal 5x, Fast 25x; a long job is
     // sped up so Normal never takes more than 10 minutes
-    PLAY.speed = 5;
+    PLAY.speed = [1, 5, 25].includes(prefs.playSpeed) ? prefs.playSpeed : 5;
     PLAY.rate = Math.max(1, PLAY.total / 600 / 5);
     viewer.onFrame = frame;
     runChecks(p);
@@ -1037,7 +1042,7 @@ export function mountApp(root, host, engine) {
     if (d.stockT !== undefined) { if (S.stockT > 0) S.job.stock.thickness = S.stockT; return changed(); }
     if (d.material) { S.job.material = d.material; Object.assign(S.job.tabs, N.tabDefaults(d.material)); return changed(); }
     if (d.zero) { S.job.zero.xy = d.zero; return changed(); }
-    if (d.z) { S.job.zero.z = d.z; return changed(); }
+    if (d.z) { S.job.zero.z = d.z; savePrefs({ zeroZ: d.z }); return changed(); }
     if (d.finish) { S.job.finish = d.finish; return changed(); }
     if (d.toggle === 'fit') {
       const st = S.plan?.stock;
@@ -1063,7 +1068,7 @@ export function mountApp(root, host, engine) {
     }
     if (d.chamferEdges) { S.job.chamfer.edges = d.chamferEdges; return changed(); }
     if (d.op) { S.job.disabled[d.op] = !S.job.disabled[d.op]; return changed(); }
-    if (d.speed) { PLAY.speed = +d.speed; return updatePlaybar(); }
+    if (d.speed) { PLAY.speed = +d.speed; savePrefs({ playSpeed: PLAY.speed }); return updatePlaybar(); }
     if (d.act === 'play') {
       if (PLAY.t >= PLAY.total) seek(0);
       PLAY.playing = !PLAY.playing; lastFrame = 0;
@@ -1113,12 +1118,14 @@ export function mountApp(root, host, engine) {
       const v = Math.round(parseFloat(t.value.replace(',', '.')));
       if (!Number.isFinite(v)) return render();
       S.job.tabs.count = Math.max(1, Math.min(12, v));
+      rememberTab('count');
       return changed();
     }
     if (t.dataset.tabsize) {
       const v = mmOf(t), k = tab();
       if (!v) return render();
       S.job.tabs[t.dataset.tabsize] = Math.max(k.min, Math.min(k.max, Math.round(v / k.grid) * k.grid));
+      rememberTab(t.dataset.tabsize);
       return changed();
     }
     if (t.dataset.chamfersize !== undefined) {
