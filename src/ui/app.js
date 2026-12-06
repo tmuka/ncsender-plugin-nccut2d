@@ -77,7 +77,7 @@ export function mountApp(root, host, engine) {
     fileName: '', loading: '', error: '',
     up: 'top', analysis: null, part: null,
     // Size: scale in the file's X, Y, Z; lock keeps them together
-    scale: null, rot: null, lock: true, fileSize: null, meshKind: null,
+    orient: { turn: 0, fx: false, fy: false }, scale: null, rot: null, lock: true, fileSize: null, meshKind: null,
     tools: [], numbering: 'slot', safeZ: null, safeZCommand: false, connected: false, units: 'mm',
     limits: {}, travel: null,
     job: null, plan: null, planning: false, result: null, simChecks: null,
@@ -189,6 +189,7 @@ export function mountApp(root, host, engine) {
       S.raw = joined.shapes;
       S.bytes = bytes.slice(0); S.partKey = key;
       S.scale = last?.scale || 1;
+      S.orient = { turn: 0, fx: false, fy: false, ...last?.orient };
       await sized(last?.job);
       if (gone()) return;
       remember();
@@ -204,7 +205,11 @@ export function mountApp(root, host, engine) {
   // The drawing at S.scale: analysed here (to draw and choose) and in the
   // engine (to plan). keep: a job to keep (reopened, or resized)
   async function sized(keep) {
-    const shapes = S.scale === 1 ? S.raw : N.transformShapes(S.raw, [S.scale, 0, 0, S.scale, 0, 0]);
+    const o = S.orient, plain = S.scale === 1 && !o.turn && !o.fx && !o.fy;
+    // Flip, then turn a quarter at a time (counter-clockwise), then scale
+    const at = ([x, y]) => { let u = o.fx ? -x : x, v = o.fy ? -y : y; for (let i = 0; i < o.turn; i++) [u, v] = [-v, u]; return [u * S.scale, v * S.scale]; };
+    const [ax, ay] = at([1, 0]), [bx, by] = at([0, 1]);
+    const shapes = plain ? S.raw : N.transformShapes(S.raw, [ax, ay, bx, by, 0, 0]);
     const before = S.groups;
     S.a = N.analyze2d(shapes);
     S.groups = N.groups2d(S.a);
@@ -307,7 +312,7 @@ export function mountApp(root, host, engine) {
   function remember() {
     if (!S.bytes || !S.job) return;
     clearTimeout(saveTimer);
-    const record = { name: S.fileName, bytes: S.bytes, job: S.job, scale: S.scale, savedAt: Date.now() };
+    const record = { name: S.fileName, bytes: S.bytes, job: S.job, scale: S.scale, orient: S.orient, savedAt: Date.now() };
     const key = S.partKey, first = S.recent[0]?.key !== key;
     saveTimer = setTimeout(async () => {
       S.recent = await store.keep(record, S.recent, key);
@@ -553,6 +558,11 @@ export function mountApp(root, host, engine) {
     const pct = Math.round(S.scale * 10000) / 100;
     return `<div class="ncc-card">
         <div class="ncc-fields two">${['X', 'Y'].map((ax, k) => `<div class="ncc-field"><label for="ncc-size${k}">${ax} (${S.units})</label><input id="ncc-size${k}" class="ncc-input ncc-mono" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" data-size="${k}" value="${fmt(a.size[k])}"></div>`).join('')}</div>
+        <div class="ncc-seg" style="padding: 3px; margin-top: 8px" role="group" aria-label="Turn or flip the drawing">
+          <button type="button" data-orient="turn" title="Turn the drawing a quarter turn counter-clockwise (swaps X and Y)">${S.orient.turn ? `Turned ${S.orient.turn * 90}\u00b0` : 'Turn 90\u00b0'}</button>
+          <button type="button" class="${S.orient.fx ? 'sel' : ''}" data-orient="fx" title="Mirror the drawing left to right (X)">Flip X</button>
+          <button type="button" class="${S.orient.fy ? 'sel' : ''}" data-orient="fy" title="Mirror the drawing front to back (Y)">Flip Y</button>
+        </div>
         <div class="ncc-row-sub">${pct === 100 ? 'As drawn' : `Scaled to ${pct}%`}${S.info?.units ? ` · the file says ${esc(S.info.units)}` : ''}.${pct !== 100 ? ' <button type="button" class="ncc-link" data-scale="reset">Back to the drawing’s size</button>' : ''}</div>
         ${unitless && pct === 100 && Math.max(raw.w, raw.h) < 50 ? `<div class="ncc-hint">${ICONS.info}<span>Only ${n(Math.max(raw.w, raw.h))} across and the file has no unit: it may be in inches. <button type="button" class="ncc-link" data-scale="inch">Make it inches (× 25.4)</button></span></div>` : ''}
         ${S.info?.notes ? `<div class="ncc-hint">${ICONS.info}<span>${esc(S.info.notes)}</span></div>` : ''}
@@ -1054,6 +1064,11 @@ export function mountApp(root, host, engine) {
       S.job.stock.fit = !S.job.stock.fit;
       if (!S.job.stock.fit && st) Object.assign(S.job.stock, { width: st.width, depth: st.depth, thickness: st.thickness });
       return changed();
+    }
+    if (d.orient) {
+      const o = S.orient;
+      if (d.orient === 'turn') o.turn = (o.turn + 1) % 4; else o[d.orient] = !o[d.orient];
+      return rescale(S.scale);
     }
     if (d.scale === 'reset') return rescale(1);
     if (d.scale === 'inch') return rescale(N.units.INCH);

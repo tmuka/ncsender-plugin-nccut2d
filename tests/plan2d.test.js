@@ -378,3 +378,25 @@ test('tabs: the roughing and finishing passes lift at the same places', () => {
   assert.equal(rough.length, 6); assert.equal(fin.length, 6);
   for (const f of fin) assert.ok(Math.min(...rough.map((r) => Math.hypot(r[0] - f[0], r[1] - f[1]))) < 0.3, `a finishing tab at ${f} has no roughing tab on it`);
 });
+
+// Turn and flip: a mirrored or turned drawing is planned like the original, so
+// it cuts the same amount of wood in the same number of moves
+test('a drawing turned or flipped is cut the same way', () => {
+  const base = N.readDxf(ornament()).shapes;
+  const sig = (shapes) => {
+    const a = N.analyze2d(shapes);
+    const p = N.toolpaths(N.plan2d(a, tools, N.defaultJob(a, 6)));
+    const { hm } = N.simulate(p, 0.4);
+    let cut = 0; for (let i = 0; i < hm.h.length; i++) cut += 6 - hm.h[i];
+    return { ops: p.ops.map((o) => o.kind).join(), cut: Math.round(cut * hm.cell * hm.cell), w: Math.round(a.size[0]), d: Math.round(a.size[1]) };
+  };
+  const was = sig(base);
+  const flipX = sig(N.transformShapes(base, [-1, 0, 0, 1, 0, 0]));
+  const flipY = sig(N.transformShapes(base, [1, 0, 0, -1, 0, 0]));
+  const turned = sig(N.transformShapes(base, [0, 1, -1, 0, 0, 0]));
+  assert.equal(flipX.ops, was.ops); assert.equal(flipY.ops, was.ops); assert.equal(turned.ops, was.ops);
+  assert.ok(Math.abs(flipX.cut - was.cut) / was.cut < 0.03, `flip X cut ${flipX.cut} vs ${was.cut}`);
+  assert.ok(Math.abs(flipY.cut - was.cut) / was.cut < 0.03, `flip Y cut ${flipY.cut} vs ${was.cut}`);
+  assert.ok(Math.abs(turned.cut - was.cut) / was.cut < 0.03, `turned cut ${turned.cut} vs ${was.cut}`);
+  assert.deepEqual([turned.w, turned.d], [was.d, was.w]);
+});
