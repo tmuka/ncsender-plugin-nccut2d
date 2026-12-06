@@ -327,10 +327,22 @@ export function mountApp(root, host, engine) {
 
   // ---------- rendering ----------
   let steppers = null;
+  // Step, least and most of the - value + fields, in the units shown
+  const stepSpec = (el, imp) => {
+    if (el.dataset.tabcount !== undefined) return { step: 1, min: 1, max: 12 };
+    if (el.dataset.tabsize) return imp ? { step: 0.02, min: 0.02, max: 0.4 } : { step: 0.5, min: 0.5, max: 10 };
+    if (el.dataset.chamfersize !== undefined) return imp ? { step: 0.02, min: 0.02, max: 0.24 } : { step: 0.5, min: 0.5, max: 6 };
+    return { step: imp ? 0.0625 : 1, min: 0 };
+  };
   function render() {
     if (!root.isConnected) return;
     const scrolled = root.querySelector('[data-keep-scroll]');
     const keepTop = scrolled ? scrolled.scrollTop : 0;
+    // The page itself scrolls on a tall dialog (steps 1 and 2 in portrait):
+    // a tap on + must not throw it back to the top. Only on the same step.
+    const body = root.querySelector('.ncc-body');
+    const bodyTop = body && root.dataset.step === String(S.step) ? body.scrollTop : 0;
+    root.dataset.step = S.step;
     const step = S.step;
     const lede = [
       S.a ? 'Give the stock’s thickness, then choose how each kind of shape is cut and how deep.' : 'Drop a drawing. ncCut2D groups alike shapes so you choose each kind once.',
@@ -361,7 +373,7 @@ export function mountApp(root, host, engine) {
     if (again) again.scrollTop = keepTop;
     // - value + buttons on the length fields (wired again for each redraw)
     if (steppers) steppers.unwire();
-    steppers = wireSteppers(root, { selector: 'input[data-unit]', imperial, stepOf: (el, imp) => ({ step: imp ? 0.0625 : 1, min: 0 }) });
+    steppers = wireSteppers(root, { selector: 'input[data-unit], input[data-tabcount]', imperial, stepOf: stepSpec });
     const slot = root.querySelector('[data-viewer]');
     if (slot) {
       slot.replaceWith(viewer.el);
@@ -373,6 +385,9 @@ export function mountApp(root, host, engine) {
       if (step === 3) showOpsView();
       if (step === 4 && S.result) showPreview();
     }
+    // After the viewer is in place, so the page is as tall as it was
+    const body2 = root.querySelector('.ncc-body');
+    if (body2 && bodyTop) body2.scrollTop = bodyTop;
   }
 
   function footer() {
@@ -552,7 +567,7 @@ export function mountApp(root, host, engine) {
         </div>
         <div class="ncc-card">
           ${toggleRow('tabs', 'Leave tabs to hold the part', j.tabs.enabled ? `${n(tabSize().height)} \u00d7 ${L(tabSize().length)}, so the part stays put until you cut it free` : 'The part comes loose at the end', j.tabs.enabled)}
-          ${j.tabs.enabled ? `<div class="ncc-row"><span class="ncc-row-title" style="font-weight: 500">Number of tabs</span><div class="ncc-stepper"><button type="button" data-tabs="-1" aria-label="Fewer tabs" ${j.tabs.count <= 1 ? 'disabled' : ''}>\u2212</button><span class="ncc-mono">${j.tabs.count}</span><button type="button" data-tabs="1" aria-label="More tabs" ${j.tabs.count >= 12 ? 'disabled' : ''}>+</button></div></div>
+          ${j.tabs.enabled ? `<div class="ncc-row"><span class="ncc-row-title" style="font-weight: 500">Number of tabs</span><input class="ncc-input ncc-mono" type="text" inputmode="numeric" autocomplete="off" data-tabcount aria-label="Number of tabs" value="${j.tabs.count}"></div>
           ${tabStepper('height', 'Tab thickness', 'Thinner tabs', 'Thicker tabs')}
           ${tabStepper('length', 'Tab length', 'Shorter tabs', 'Longer tabs')}` : ''}
         </div>
@@ -580,7 +595,7 @@ export function mountApp(root, host, engine) {
   const tab = () => (S.units === 'in' ? { min: 0.508, max: 10.16, step: 0.508, grid: 0.254 } : { min: 0.5, max: 10, step: 0.5, grid: 0.1 });
   function tabStepper(key, title, less, more) {
     const v = tabSize()[key];
-    return `<div class="ncc-row"><span class="ncc-row-title" style="font-weight: 500">${title}</span><div class="ncc-stepper"><button type="button" data-tabsize="${key}" data-by="-1" aria-label="${less}" ${v <= tab().min + 1e-6 ? 'disabled' : ''}>\u2212</button><span class="ncc-mono">${L(v, S.units === 'in' ? 2 : 1)}</span><button type="button" data-tabsize="${key}" data-by="1" aria-label="${more}" ${v >= tab().max - 1e-6 ? 'disabled' : ''}>+</button></div></div>`;
+    return `<div class="ncc-row"><span class="ncc-row-title" style="font-weight: 500">${title}</span><input class="ncc-input ncc-mono" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" data-tabsize="${key}" aria-label="${title} (${S.units})" value="${fmt(v)}"></div>`;
   }
 
   // The zero picker is the 3D view (showZeroView); this is its slot
@@ -670,7 +685,7 @@ export function mountApp(root, host, engine) {
     const sub = !on ? 'Off: edges stay sharp.' : S.plan.ops.some((o) => o.kind === 'chamfer') ? 'A V-bit runs along each top edge the cuts made, after the cut-out.' : 'No edge can be chamfered: see the notes below.';
     return `<div class="ncc-card" style="margin-top: 10px">
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title">Add Chamfer to top surfaces</div><div class="ncc-row-sub">${esc(sub)}</div></div><button class="ncc-toggle" type="button" role="switch" aria-checked="${on}" aria-label="Add Chamfer to top surfaces" data-toggle="chamfer"></button></div>
-        ${on ? `<div class="ncc-row"><span class="ncc-row-title" style="font-weight: 500">Width</span><div class="ncc-stepper"><button type="button" data-chamfer="-1" aria-label="Narrower chamfer" ${size <= CHAMFER.min + 1e-6 ? 'disabled' : ''}>\u2212</button><span class="ncc-mono">${L(size, S.units === 'in' ? 3 : 1)}</span><button type="button" data-chamfer="1" aria-label="Wider chamfer" ${size >= CHAMFER.max - 1e-6 ? 'disabled' : ''}>+</button></div></div>
+        ${on ? `<div class="ncc-row"><span class="ncc-row-title" style="font-weight: 500">Width</span><input class="ncc-input ncc-mono" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" data-chamfersize aria-label="Chamfer width (${S.units})" value="${fmt(size)}"></div>
         <div class="ncc-seg" role="group" aria-label="Which edges">${Object.entries({ all: 'All edges', outside: 'Outside', inside: 'Pockets & holes' }).map(([k, v]) => `<button type="button" class="${edges === k ? 'sel' : ''}" data-chamfer-edges="${k}">${v}</button>`).join('')}</div>` : ''}
       </div>`;
   }
@@ -1010,11 +1025,9 @@ export function mountApp(root, host, engine) {
     const d = t.dataset;
     if (d.go) return go(+d.go);
     if (d.material) { S.job.material = d.material; Object.assign(S.job.tabs, N.tabDefaults(d.material)); return changed(); }
-    if (d.tabsize) { const t = tabSize(); const k = tab(); S.job.tabs[d.tabsize] = Math.max(k.min, Math.min(k.max, Math.round((t[d.tabsize] + +d.by * k.step) / k.grid) * k.grid)); return changed(); }
     if (d.zero) { S.job.zero.xy = d.zero; return changed(); }
     if (d.z) { S.job.zero.z = d.z; return changed(); }
     if (d.finish) { S.job.finish = d.finish; return changed(); }
-    if (d.tabs) { S.job.tabs.count = Math.max(1, Math.min(12, S.job.tabs.count + +d.tabs)); return changed(); }
     if (d.toggle === 'fit') {
       const st = S.plan?.stock;
       S.job.stock.fit = !S.job.stock.fit;
@@ -1037,7 +1050,6 @@ export function mountApp(root, host, engine) {
       S.job.chamfer = c.size > 0 ? { ...c, last: c.size, size: 0 } : { edges: 'all', ...c, size: c.last || CHAMFER.size };
       return changed();
     }
-    if (d.chamfer) { const c = S.job.chamfer; c.size = Math.max(CHAMFER.min, Math.min(CHAMFER.max, Math.round((c.size + +d.chamfer * CHAMFER.step) / CHAMFER.step) * CHAMFER.step)); c.last = c.size; return changed(); }
     if (d.chamferEdges) { S.job.chamfer.edges = d.chamferEdges; return changed(); }
     if (d.op) { S.job.disabled[d.op] = !S.job.disabled[d.op]; return changed(); }
     if (d.speed) { PLAY.speed = +d.speed; return updatePlaybar(); }
@@ -1085,6 +1097,25 @@ export function mountApp(root, host, engine) {
     }
     if (t.matches('[data-file]')) return openFile(t.files[0]);
     if (t.matches('[data-recent]')) return t.value && openRecent(t.value);
+    // Typed or stepped: the number of tabs, a tab's size, the chamfer's width
+    if (t.dataset.tabcount !== undefined) {
+      const v = Math.round(parseFloat(t.value.replace(',', '.')));
+      if (!Number.isFinite(v)) return render();
+      S.job.tabs.count = Math.max(1, Math.min(12, v));
+      return changed();
+    }
+    if (t.dataset.tabsize) {
+      const v = mmOf(t), k = tab();
+      if (!v) return render();
+      S.job.tabs[t.dataset.tabsize] = Math.max(k.min, Math.min(k.max, Math.round(v / k.grid) * k.grid));
+      return changed();
+    }
+    if (t.dataset.chamfersize !== undefined) {
+      const v = mmOf(t), c = S.job.chamfer;
+      if (!v) return render();
+      c.size = Math.max(CHAMFER.min, Math.min(CHAMFER.max, v)); c.last = c.size;
+      return changed();
+    }
     if (t.dataset.tool) { S.job.toolOverride[t.dataset.tool] = +t.value || t.value; return changed(); }
     if (t.dataset.size) {
       const k = +t.dataset.size, v = mmOf(t);

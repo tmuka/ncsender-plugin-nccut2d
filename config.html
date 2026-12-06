@@ -123,6 +123,7 @@
   .ncc-fields.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* - value + frames: the field keeps room for its digits; a depth field is a short one */
   .nc-step { min-width: 0; }
+  .ncc-row > .nc-step { width: 168px; flex: none; }
   .nc-step input.ncc-input { min-width: 0; flex: 1 1 0; text-align: center; }
   .nc-step:has(.ncc-depth) { width: 168px; flex: none; }
   /* A button that reads as a link (ncSender's dialog styles win without !important) */
@@ -220,9 +221,6 @@
   .ncc-zp.sel::after { content: ""; position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 2px solid var(--color-accent); animation: ncc-pulse 1.6s ease-out infinite; pointer-events: none; }
   @keyframes ncc-pulse { from { transform: scale(1); opacity: .8; } to { transform: scale(2.8); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .ncc-zp.sel::after { animation: none; opacity: 0; } }
-  .ncc-stepper { display: flex; align-items: center; gap: 6px; }
-  .ncc-stepper button { display: inline-flex; align-items: center; justify-content: center; width: 44px !important; height: 44px !important; padding: 0 !important; border: 0 !important; border-radius: 10px !important; background: var(--color-surface) !important; color: var(--color-text-primary) !important; font-size: 22px !important; font-weight: 600 !important; line-height: 1 !important; }
-  .ncc-stepper span { min-width: 64px !important; font-size: 17px; text-align: center !important; font-weight: 600 !important; }
 
   /* Step 3 */
   .ncc-ops { display: flex; flex-direction: column; gap: 8px; flex: 1 0 auto; }
@@ -283,7 +281,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.4-mwzynsjm';
+  var BUILD = '0.1.4-mxby4xh0';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.tmuka.nccut2d/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncc-root');
