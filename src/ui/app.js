@@ -341,7 +341,7 @@ export function mountApp(root, host, engine) {
   const stepSpec = (el, imp) => {
     if (el.dataset.tabcount !== undefined) return { step: 1, min: 1, max: 12 };
     if (el.dataset.tabsize) return imp ? { step: 0.02, min: 0.02, max: 0.4 } : { step: 0.5, min: 0.5, max: 10 };
-    if (el.dataset.chamfersize !== undefined) return imp ? { step: 0.02, min: 0.02, max: 0.24 } : { step: 0.5, min: 0.5, max: 6 };
+    if (el.dataset.chamfersize !== undefined) return imp ? { step: 0.02, min: 0.02, max: 0.236 } : { step: 0.5, min: 0.5, max: 6 };
     return { step: imp ? 0.0625 : 1, min: 0 };
   };
   function render() {
