@@ -28,6 +28,11 @@ export const remove = (key) => run('readwrite', (s) => s.delete(key)).catch(() =
 // Recent parts: an index ('recent': [{ key, name, size, savedAt }], newest
 // first) and each part's file and settings under 'part:<key>'
 export const RECENT_MAX = 10;
+// ncCAM keeps its parts in an IndexedDB of the same name (all plugin dialogs
+// share ncSender's origin): its parts can't be opened here, so only the
+// drawings ncCut2D opens are listed, and the others are left as they are
+export const mine = (r) => /\.(dxf|svg|pdf|ai)$/i.test(r?.name || '');
+const all = async () => { const l = await load('recent'); return Array.isArray(l) ? l : []; };
 // Name, size and a hash of the bytes: two binary STLs with the same name and
 // triangle count are the same size
 export const partKey = (name, bytes) => `${name}|${bytes.byteLength}|${fnv(bytes)}`;
@@ -42,7 +47,7 @@ const legacyKey = (name, bytes) => `${name}|${bytes.byteLength}`;
 
 export async function recent() {
   const list = await load('recent');
-  if (Array.isArray(list)) return list;
+  if (Array.isArray(list)) return list.filter(mine);
   // Before the list: only the last part was kept
   const last = await load('last');
   if (!last?.bytes) return [];
@@ -54,20 +59,21 @@ export async function recent() {
   return made;
 }
 
-// Saves the part and puts it first; returns the new list
+// Saves the part and puts it first; returns the new list (ncCut2D's own)
 export async function keep(record, list, key = partKey(record.name, record.bytes)) {
   await save(`part:${key}`, record);
   const old = legacyKey(record.name, record.bytes);
   if (list.some((r) => r.key === old)) await remove(`part:${old}`);
   const next = [{ key, name: record.name, size: record.bytes.byteLength, savedAt: record.savedAt }, ...list.filter((r) => r.key !== key && r.key !== old)];
   for (const r of next.slice(RECENT_MAX)) await remove(`part:${r.key}`);
-  await save('recent', next.slice(0, RECENT_MAX));
-  return next.slice(0, RECENT_MAX);
+  const mineNow = next.slice(0, RECENT_MAX);
+  await save('recent', [...mineNow, ...(await all()).filter((r) => !mine(r))]);
+  return mineNow;
 }
 
 export async function forget(key, list) {
   await remove(`part:${key}`);
   const next = list.filter((r) => r.key !== key);
-  await save('recent', next);
+  await save('recent', [...next, ...(await all()).filter((r) => !mine(r))]);
   return next;
 }
