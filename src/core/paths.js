@@ -76,6 +76,18 @@ class Loop {
     }
     return out;
   }
+  // The distance along the loop of the point nearest [x, y], and how far away it is
+  project([x, y]) {
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < this.p.length; i++) {
+      const a = this.p[i], b = this.p[(i + 1) % this.p.length];
+      const dx = b[0] - a[0], dy = b[1] - a[1], len2 = dx * dx + dy * dy || 1;
+      const f = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / len2));
+      const d = Math.hypot(x - (a[0] + dx * f), y - (a[1] + dy * f));
+      if (d < bd) { bd = d; best = this.s[i] + f * Math.sqrt(len2); }
+    }
+    return { at: best, dist: bd };
+  }
   nearest([x, y]) {
     let best = 0, bd = Infinity;
     for (let i = 0; i < this.p.length; i++) {
@@ -495,14 +507,16 @@ function drill(path, centers, fd, zTop, zBottom, d) {
 }
 
 // Tabs at even spacing; their edges are where the tool's center lifts.
-function makeTabs(length, job, r, zPartBottom) {
+// `mids`: the distances along this loop of the tabs' middles when they are
+// not evenly spaced (a roughing pass puts them where the finishing pass does)
+function makeTabs(length, job, r, zPartBottom, mids = null) {
   const count = Math.max(0, Math.round(job.tabs.count));
   if (!job.tabs.enabled || !count) return null;
   // The tool's center lifts for the bridge plus its own width
   const bridge = job.tabs.length ?? tabDefaults(job.material).length;
   const width = 2 * r + bridge;
   const spans = Array.from({ length: count }, (_, i) => {
-    const mid = ((i + 0.5) / count) * length;
+    const mid = mids ? mids[i] : ((i + 0.5) / count) * length;
     return [mid - width / 2, mid + width / 2];
   });
   const L = length;
@@ -535,15 +549,35 @@ export function tabSpots(footprint, r, job) {
   return out;
 }
 
+// The middles of the tabs on the finishing loop(s), as points: a roughing
+// pass (a loop a little longer or shorter) leaves its tabs at these same
+// places, so the finishing pass doesn't cut into them.
+function tabAnchors(loops, count) {
+  const out = [];
+  for (const pts of loops) {
+    const loop = new Loop(pts);
+    for (let i = 0; i < count; i++) out.push(loop.at(((i + 0.5) / count) * loop.length));
+  }
+  return out;
+}
+function anchoredMids(loop, anchors, count, within) {
+  if (!anchors || !anchors.length) return null;
+  const near = anchors.map((q) => loop.project(q)).filter((m) => m.dist <= within).map((m) => m.at).sort((a, b) => a - b);
+  return near.length === count ? near : null;
+}
+
 function cutout(path, footprint, r, fd, zTop, zBottom, job, allowance) {
   const passes = [{ off: r + allowance, fd }];
   if (allowance > 0) passes.push({ off: r, fd: { ...fd, feed: Math.round(fd.feed * 0.9) }, finish: true });
+  const count = Math.max(0, Math.round(job.tabs.count));
   for (const pass of passes) {
     for (const outer of C.regions(footprint).map((g) => g[0])) {
       const grown = C.simplify(C.cleanLoops(C.offset([outer], pass.off), 0.001), 0.005).filter((l) => C.loopArea(l) > 0);
+      const anchors = allowance > 0 && !pass.finish && job.tabs.enabled && count
+        ? tabAnchors(C.simplify(C.cleanLoops(C.offset([outer], r), 0.001), 0.005).filter((l) => C.loopArea(l) > 0).map((l) => l.slice().reverse()), count) : null;
       for (const pts of grown) {
         const loop = new Loop(pts.slice().reverse()); // clockwise: climb on an outside edge
-        const tab = makeTabs(loop.length, job, r, 0);
+        const tab = makeTabs(loop.length, job, r, 0, anchoredMids(loop, anchors, count, allowance + 0.05));
         const [x, y] = loop.at(0);
         path.goTo(x, y, zTop);
         path.feed(x, y, zTop, fd.plunge);
@@ -569,13 +603,16 @@ function insideProfile(path, loops, r, fd, zTop, zBottom, job, allowance, tabs) 
   // Loops too tight for the roughing pass get their finishing pass in
   // normal step-downs (one full-depth step would be a plunge)
   const roughed = new Set();
+  const count = Math.max(0, Math.round(tabJob.tabs.count));
   for (const pass of passes) {
     for (const outer of nearestFirst(loops.map((l) => [C.loopArea(l) < 0 ? l.slice().reverse() : l]), path.at).map((g) => g[0])) {
       const shrunk = C.simplify(C.cleanLoops(C.offset([outer], -pass.off), 0.001), 0.005).filter((l) => C.loopArea(l) > 0);
       if (!pass.finish && shrunk.length) roughed.add(outer);
+      const anchors = allowance > 0 && !pass.finish && tabJob.tabs.enabled && count
+        ? tabAnchors(C.simplify(C.cleanLoops(C.offset([outer], -r), 0.001), 0.005).filter((l) => C.loopArea(l) > 0), count) : null;
       for (const pts of shrunk) {
         const loop = new Loop(pts); // counter-clockwise
-        const tab = makeTabs(loop.length, tabJob, r, 0);
+        const tab = makeTabs(loop.length, tabJob, r, 0, anchoredMids(loop, anchors, count, allowance + 0.05));
         const [x, y] = loop.at(0);
         path.goTo(x, y, zTop);
         path.feed(x, y, zTop, fd.plunge);
