@@ -542,7 +542,7 @@ export function mountApp(root, host, engine) {
     const v = t ? fmt(t) : '';
     return `<div class="ncc-card ${t ? '' : 'ncc-need'}">
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title">Stock thickness</div><div class="ncc-row-sub">${t ? '“Through” cuts go this deep and a little into the spoilboard.' : 'How thick is the board? Measure it: every “through” cut depends on it.'}</div></div>
-        <div style="display: flex; align-items: center; gap: 6px"><input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="Stock thickness (${S.units})" data-thick value="${v}" placeholder="?"><span class="ncc-unit">${S.units}</span>${S.stockT > 0 ? `<button type="button" class="ncc-pill" data-stock-t title="Use ${fmt(S.stockT)} ${S.units}, the stock thickness in Spoilboard Toolbox. A through cut goes a little deeper." aria-label="Use the stock thickness from Spoilboard Toolbox, ${fmt(S.stockT)} ${S.units}">Stock</button>` : ''}</div></div>
+        <div style="display: flex; align-items: center; gap: 6px"><input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="Stock thickness (${S.units})" data-thick data-blank-ok value="${v}" placeholder="?"><span class="ncc-unit">${S.units}</span>${S.stockT > 0 ? `<button type="button" class="ncc-pill" data-stock-t title="Use ${fmt(S.stockT)} ${S.units}, the stock thickness in Spoilboard Toolbox. A through cut goes a little deeper." aria-label="Use the stock thickness from Spoilboard Toolbox, ${fmt(S.stockT)} ${S.units}">Stock</button>` : ''}</div></div>
       </div>`;
   }
 

@@ -192,13 +192,17 @@ export function feeds(tool, material, finish, limits = {}) {
   }
   const fluteMm = tool.fluteLength > 0 ? tool.fluteLength : 0;
   const s = startingFeeds(tool.diameter, tool.flutes, key, limits, 'average', { fluteMm });
-  const feed = Math.round(Math.min(s.maxFeedMm, Math.max(150, s.feedMm * f.feed)));
+  // A finish never takes the feed under 150, nor above the library's own
+  // feed for a small bit it already turns at the spindle's max (a heavier
+  // chip snaps it)
+  const feed = Math.round(Math.min(s.maxFeedMm, Math.max(Math.min(150, s.feedMm), s.feedMm * f.feed)));
   const stepdown = Math.max(0.05, s.stepMm * f.stepdown);
   return {
     rpm: s.rpm, feed,
-    // 30 % of the feed, at most 30 % of the starting feed as the library
-    // does, and within the Z max rate ($112)
-    plunge: Math.round(Math.min(limits.maxPlunge || Infinity, Math.min(limits.maxFeed || 4000, 4000) * 0.3, Math.max(60, feed * 0.3))),
+    // 30 % of the feed (at least 60, or half a slower feed), at most 30 %
+    // of the starting feed as the library does, and within the Z max rate
+    // ($112)
+    plunge: Math.round(Math.min(limits.maxPlunge || Infinity, Math.min(limits.maxFeed || 4000, 4000) * 0.3, Math.max(feed * 0.3, Math.min(60, feed * 0.5)))),
     stepdown: fluteMm ? Math.min(stepdown, fluteMm) : stepdown,
     stepover: Math.max(0.05, tool.diameter * Math.min(0.9, m.stepover * f.stepover)),
     rampAngle: m.ramp,
