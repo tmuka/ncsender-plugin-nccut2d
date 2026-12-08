@@ -1,4 +1,4 @@
 ## What's Changed
 
 ### ✨ Improvements
-- **What to cut is now a toggle:** each group's cut (Outer, Inner, Clear, On line, V-carve, Off) is a row of buttons with every option in view, instead of a dropdown. Hover a button for its full name.
+- **Reset for shapes set on their own:** when a group in What to cut says "N set on its own", a Reset link next to it sends all of those shapes back to the group's choice in one click.
