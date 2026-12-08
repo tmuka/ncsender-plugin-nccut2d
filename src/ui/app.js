@@ -393,7 +393,7 @@ export function mountApp(root, host, engine) {
     if (again) again.scrollTop = keepTop;
     // - value + buttons on the length fields (wired again for each redraw)
     if (steppers) steppers.unwire();
-    steppers = wireSteppers(root, { selector: 'input[data-unit], input[data-tabcount]', imperial, stepOf: stepSpec });
+    steppers = wireSteppers(root, { selector: 'input[data-unit], input[data-tabcount]', imperial, stepOf: stepSpec, scrub: true });
     const slot = root.querySelector('[data-viewer]');
     if (slot) {
       slot.replaceWith(viewer.el);
