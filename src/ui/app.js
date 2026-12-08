@@ -523,7 +523,7 @@ export function mountApp(root, host, engine) {
       const c = N.choiceFor(S.a, S.job, g.idx[0], gOf);
       const own = g.idx.filter((i) => S.job.shapes[i]).length;
       return `<div class="ncc-decide" data-hover="${esc(g.key)}">
-        <div class="ncc-decide-name"><span class="ncc-swatch" style="background: ${CUT_COLORS[c.cut]}"></span>${esc(groupName(g))}${own ? `<small> · ${own} set on ${own > 1 ? 'their' : 'its'} own</small>` : ''}</div>
+        <div class="ncc-decide-name"><span class="ncc-swatch" style="background: ${CUT_COLORS[c.cut]}"></span>${esc(groupName(g))}${own ? `<small> · ${own} set on ${own > 1 ? 'their' : 'its'} own</small> <button type="button" class="ncc-link" data-act="group-reset" data-group="${esc(g.key)}">Reset</button>` : ''}</div>
         ${chooser(g.key, c, g.kind !== 'line')}
       </div>`;
     }).join('');
@@ -1075,6 +1075,7 @@ export function mountApp(root, host, engine) {
     if (d.scale === 'reset') return rescale(1);
     if (d.scale === 'inch') return rescale(N.units.INCH);
     if (d.act === 'unselect') { S.sel = new Set(); return render(); }
+    if (d.act === 'group-reset') { const g = S.groups.find((x) => x.key === d.group); if (g) for (const i of g.idx) delete S.job.shapes[i]; return changed(); }
     if (d.act === 'sel-reset') { for (const i of S.sel) delete S.job.shapes[i]; return changed(); }
     if (d.toggle === 'tabs') { S.job.tabs.enabled = !S.job.tabs.enabled; return changed(); }
     if (d.toggle === 'savefm') {
