@@ -728,6 +728,11 @@ export function mountApp(root, host, engine) {
           <div class="ncc-stat"><b class="ncc-mono">${used.length || '–'}</b><span>Tools</span></div>
           <div class="ncc-stat"><b class="ncc-mono">${p ? changes : '–'}</b><span>Tool changes</span></div>
         </div>
+        ${p ? `<div class="ncc-card"><div class="ncc-label">Stock and zero</div>
+          <div class="ncc-row-sub" style="margin: 0">Stock <span class="ncc-mono">${L(p.stock.width)} \u00d7 ${L(p.stock.depth)} \u00d7 ${L(p.stock.thickness)}</span> (X \u00d7 Y \u00d7 Z)</div>
+          <div class="ncc-row-sub" style="margin: 4px 0 0">X Y zero: ${esc(zeroName(S.job.zero.xy))} of the stock</div>
+          <div class="ncc-row-sub" style="margin: 4px 0 0">Z zero: ${S.job.zero.z === 'bed' ? 'on the bed' : 'on top of the stock'}</div>
+        </div>` : ''}
         <div class="ncc-card ncc-fill"><div class="ncc-label">Checked</div>${checks()}</div>
         ${S.slow ? `<div class="ncc-hint">${ICONS.info}<span>${esc(S.slow)}</span></div>` : ''}
         <div class="ncc-card">
