@@ -342,3 +342,39 @@ test('feeds: a pen or drag knife draws at a steady feed, with no RPM', () => {
   const mill = N.normalizeTools(LIBRARY).find((t) => N.spins(t));
   assert.ok(N.feeds(mill, 'mdf', 'balanced').rpm > 0);
 });
+
+// A roughing pass leaves its tabs where the finishing pass does: the finishing
+// pass is on a shorter loop, so evenly spaced tabs on each drift apart and the
+// finishing pass cuts the tab's ends away
+test('tabs: the roughing and finishing passes lift at the same places', () => {
+  // A round part: the loop the roughing pass makes is longer, by 2 pi times the allowance
+  const shapes = N.readDxf(dxf({ entities: [circle('0', 30, 30, 12)] })).shapes;
+  const a = N.analyze2d(shapes);
+  const job = { ...N.defaultJob(a, 6), finish: 'balanced', zero: { xy: 'front-left', z: 'bed' }, tabs: { enabled: true, count: 6, height: 3, length: 5 } };
+  const g = N.gcode(N.toolpaths(N.plan2d(a, tools, job)));
+  // Runs of moves at the tab height (Z3) on the last two laps: [x, y] ends of each, by pass
+  let x = 0, y = 0, z = 0, lap = -1;
+  const runs = [];
+  let cur = null;
+  for (const ln of g.split('\n')) {
+    const m = Object.fromEntries([...ln.matchAll(/([XYZ])(-?[\d.]+)/g)].map((q) => [q[1], +q[2]]));
+    const px = x, py = y, pz = z;
+    x = m.X ?? x; y = m.Y ?? y; z = m.Z ?? z;
+    if (/^G0\b/.test(ln) && z > 6.5 && pz <= 6.5) lap++;
+    if (Math.abs(z - 3) < 0.01 && Math.abs(pz - 3) < 0.01 && /^[XY]|^G1/.test(ln)) {
+      if (!cur || cur.lap !== lap) { cur = { lap, pts: [[px, py]] }; runs.push(cur); }
+      cur.pts.push([x, y]);
+    } else if (cur && Math.abs(z - 3) > 0.01) cur = null;
+  }
+  const mid = (r) => { const p = r.pts; return [(p[0][0] + p[p.length - 1][0]) / 2, (p[0][1] + p[p.length - 1][1]) / 2]; };
+  // A whole tab is 2 r + 5 mm long on the path; shorter runs are the ramps through Z3
+  const len = (r) => r.pts.slice(1).reduce((t, q, i) => t + Math.hypot(q[0] - r.pts[i][0], q[1] - r.pts[i][1]), 0);
+  runs.splice(0, runs.length, ...runs.filter((r) => len(r) > 9));
+  const laps = [...new Set(runs.map((r) => r.lap))];
+  assert.equal(laps.length, 2, 'a roughing and a finishing pass');
+  // Each tab is lifted over once per step-down level: one middle per tab
+  const uniq = (ms) => ms.filter((m, i) => !ms.slice(0, i).some((o) => Math.hypot(o[0] - m[0], o[1] - m[1]) < 1.5));
+  const [rough, fin] = laps.map((l) => uniq(runs.filter((r) => r.lap === l).map(mid)));
+  assert.equal(rough.length, 6); assert.equal(fin.length, 6);
+  for (const f of fin) assert.ok(Math.min(...rough.map((r) => Math.hypot(r[0] - f[0], r[1] - f[1]))) < 0.3, `a finishing tab at ${f} has no roughing tab on it`);
+});
