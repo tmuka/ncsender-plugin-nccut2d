@@ -343,6 +343,20 @@ test('feeds: a pen or drag knife draws at a steady feed, with no RPM', () => {
   assert.ok(N.feeds(mill, 'mdf', 'balanced').rpm > 0);
 });
 
+// ncsender-feeds 0.2.0: a small bit whose chip makes less than 150 mm/min
+// turns faster instead; the Finish's 150 floor must not undo that with a
+// heavier chip (a 1 mm single flute in aluminum: 108 at 24000, not 150)
+test('feeds: a small bit keeps its chip (feeds 0.2.0)', () => {
+  const bit = { diameter: 1, flutes: 1, fluteLength: 3, type: 'flat' };
+  const f = N.feeds(bit, 'aluminum', 'balanced', { maxRpm: 24000, minRpm: 7200 });
+  assert.equal(f.rpm, 24000);
+  assert.equal(f.feed, 108);
+  assert.equal(f.plunge, 54);
+  // A bit the formula feeds at 150 or more still gets the floor
+  const big = N.feeds({ diameter: 6, flutes: 2, fluteLength: 20, type: 'flat' }, 'mdf', 'smooth');
+  assert.ok(big.feed >= 150);
+});
+
 // A roughing pass leaves its tabs where the finishing pass does: the finishing
 // pass is on a shorter loop, so evenly spaced tabs on each drift apart and the
 // finishing pass cuts the tab's ends away
