@@ -16,11 +16,12 @@ import { len } from './units.js';
 import { partLevels, sweptArea, inArea } from './mesh2d.js';
 import { tabSpots } from './paths.js';
 
-export const CUTS = ['outside', 'inside', 'online', 'pocket', 'off'];
+export const CUTS = ['outside', 'inside', 'online', 'vcarve', 'pocket', 'off'];
 // Named as QuickCut names its cut types
-export const CUT_NAMES = { outside: 'Outer (part)', inside: 'Inner (perimeter)', pocket: 'Inner (clearing)', online: 'On the line', off: 'Off' };
+export const CUT_NAMES = { outside: 'Outer (part)', inside: 'Inner (perimeter)', pocket: 'Inner (clearing)', online: 'On the line', vcarve: 'V-carve on the line', off: 'Off' };
 const TINY = 0.01; // mm²
 const EPS = 1e-4;
+const half = (t) => (t.angle * Math.PI) / 360; // a V-bit's half angle
 const CHAMFER_OUT = 0.25; // mm: a chamfering V-bit's tip runs this far outside the edge (as ncCAM)
 // Shapes that only touch along an edge (a drawing's blocks side by side)
 // stay separate in a union: grown and shrunk by 10 µm they join
@@ -112,7 +113,7 @@ export function defaultJob(a, thickness = 6) {
     // Per colour layer, then per shape (index) over it: { cut, depth }
     // Per group (groups2d's key), per colour layer, per shape (index): { cut, depth }
     groups: {}, layers: {}, shapes: {},
-    depths: { pocket: 3, online: 1 },
+    depths: { pocket: 3, online: 1, vcarve: 1 },
     disabled: {}, toolOverride: {},
   };
 }
@@ -169,9 +170,11 @@ export function choiceFor(a, job, i, group = null) {
   // thickness (steps share it out when it's thin), the hole through
   const T = job.stock?.thickness;
   const stepDepth = () => { const d = job.depths.pocket * (n.step + 1); return T > 0 ? Math.min(d, (T * (n.step + 1)) / (n.of || 2)) : d; };
-  const depth = own?.depth !== undefined ? own.depth : layer?.depth !== undefined ? layer.depth : stepped ? stepDepth() : cut === 'pocket' || cut === 'online' ? job.depths[cut] : null;
-  // An open line can only be cut on the line (or not at all)
-  return { cut: cut === 'online' || cut === 'off' || a.loops[i] ? cut : 'online', depth };
+  const depth = own?.depth !== undefined ? own.depth : layer?.depth !== undefined ? layer.depth : stepped ? stepDepth() : cut === 'pocket' || cut === 'online' || cut === 'vcarve' ? job.depths[cut] : null;
+  // An open line can only be cut on the line (or not at all); a V-carve has
+  // no "through": a depth
+  const open = cut === 'online' || cut === 'vcarve' || cut === 'off' || a.loops[i];
+  return { cut: open ? cut : 'online', depth: cut === 'vcarve' && (depth === null || depth === undefined) ? job.depths.vcarve ?? 1 : depth };
 }
 
 export function stockBox(a, job) {
@@ -328,15 +331,29 @@ export function plan2d(a, tools, job, limits = {}) {
     ops.push({ id: `online@${g.z}`, kind: 'online', label: 'Cut on the lines', tool: take(tool), zTop: T, zBottom: g.z, lines, count: g.idx.length, detail: `${g.idx.length} line${g.idx.length > 1 ? 's' : ''} · ${name(g.depth)} · a groove ${L(tool.diameter)} wide` });
   }
 
+  // V-carve: a V-bit along the middle of the lines (closed shapes too), to a
+  // depth, the tip on the line. A bit in use, else the angle nearest 90°,
+  // then the smallest that reaches the depth and is wide enough for it
+  const vbitsAll = tools.filter((t) => (t.kind === 'vbit' || t.kind === 'chamfer') && t.angle > 0 && t.angle < 180);
+  for (const g of of('vcarve')) {
+    const d = deep(g.z), fits = (t) => t.diameter / 2 >= d * Math.tan(half(t)) - 1e-6 && (!t.fluteLength || t.fluteLength >= d - 1e-6);
+    const ok = vbitsAll.filter(fits);
+    const tool = ok.find((t) => used.has(t.id)) || ok.sort((x, y) => Math.abs(x.angle - 90) - Math.abs(y.angle - 90) || x.diameter - y.diameter)[0];
+    if (!tool) { warnings.push({ kind: 'notool', text: vbitsAll.length ? `No V-bit in your Tool Library reaches ${L(d)} deep for the V-carve.` : 'A V-carve needs a V-bit in your Tool Library.' }); continue; }
+    const lines = g.idx.map((i) => ({ pts: a.shapes[i].pts, closed: !!a.loops[i] }));
+    const width = 2 * d * Math.tan(half(tool));
+    ops.push({ id: `vcarve@${g.z}`, kind: 'vcarve', label: 'V-carve the lines', tool: take(tool), zTop: T, zBottom: g.z, lines, width, count: g.idx.length, detail: `${g.idx.length} line${g.idx.length > 1 ? 's' : ''} · ${L(d)} deep · ${L(width)} wide at the top · ${Math.round(tool.angle)}\u00b0 bit` });
+  }
+
   // Cut order: lines, pockets, parts in windows, insides (windows), parts
-  const RANK = (o) => (o.kind === 'online' ? 0 : o.kind === 'pocket' ? 1 : o.kind === 'cutout' && o.inner ? 2 : o.kind === 'inside' ? 3 : 4);
+  const RANK = (o) => (o.kind === 'online' || o.kind === 'vcarve' ? 0 : o.kind === 'pocket' ? 1 : o.kind === 'cutout' && o.inner ? 2 : o.kind === 'inside' ? 3 : 4);
   ops.sort((x, y) => RANK(x) - RANK(y) || y.zBottom - x.zBottom);
 
   for (const op of ops) {
     const over = job.toolOverride?.[op.id];
     if (over) { const t = tools.find((x) => x.id === over); if (t) op.tool = t; }
     op.enabled = !job.disabled?.[op.id];
-    op.feeds = feeds(op.tool, job.material, job.finish, limits);
+    op.feeds = feeds(op.kind === 'vcarve' ? { ...op.tool, diameter: Math.min(op.tool.diameter, op.width) } : op.tool, job.material, job.finish, limits);
   }
 
   // Add Chamfer to top surfaces (ncCAM's option): a V-bit along the top
@@ -365,7 +382,6 @@ function chamfer2d({ job, tools, stock, ops, warnings, L }) {
   const w = job.chamfer.size, which = job.chamfer.edges || 'all';
   const T = stock.top;
   const vbits = tools.filter((t) => (t.kind === 'vbit' || t.kind === 'chamfer') && t.angle > 0 && t.angle < 180);
-  const half = (t) => (t.angle * Math.PI) / 360;
   const vFits = (t) => t.diameter / 2 >= w + CHAMFER_OUT + 0.1 && (!t.fluteLength || t.fluteLength >= (w + CHAMFER_OUT) / Math.tan(half(t)) - 1e-6);
   // A bit picked by hand has to be wide enough: past its cone, its body would cut a step
   const asked = tools.find((t) => t.id === job.toolOverride?.chamfer && vbits.includes(t));
@@ -387,7 +403,7 @@ function chamfer2d({ job, tools, stock, ops, warnings, L }) {
   // floors of cuts that stop above it (a slot cut part way down)
   // (less what a deeper cut took: a counterbore's through hole, a slot)
   const areaOf = (o) => (o.kind === 'cutout' ? C.difference(C.offset(o.region, o.tool.diameter), o.region) : o.kind === 'inside' ? C.difference(o.loops, C.offset(o.loops, -o.tool.diameter)) : o.region);
-  const live = ops.filter((o) => o.enabled !== false && o.kind !== 'online' && o.kind !== 'chamfer');
+  const live = ops.filter((o) => o.enabled !== false && o.kind !== 'online' && o.kind !== 'vcarve' && o.kind !== 'chamfer');
   const floors = live.filter((o) => o.zBottom > 0).map((o) => {
     const deeper = live.filter((d) => d.zBottom < o.zBottom).flatMap(areaOf);
     return { z: o.zBottom, area: deeper.length ? C.difference(areaOf(o), deeper) : areaOf(o) };
