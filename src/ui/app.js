@@ -77,7 +77,7 @@ export function mountApp(root, host, engine) {
     fileName: '', loading: '', error: '',
     up: 'top', analysis: null, part: null,
     // Size: scale in the file's X, Y, Z; lock keeps them together
-    scale: null, rot: null, lock: true, fileSize: null, meshKind: null,
+    orient: { turn: 0, fx: false, fy: false }, scale: null, rot: null, lock: true, fileSize: null, meshKind: null,
     tools: [], numbering: 'slot', safeZ: null, safeZCommand: false, connected: false, units: 'mm',
     limits: {}, travel: null,
     job: null, plan: null, planning: false, result: null, simChecks: null,
@@ -189,6 +189,7 @@ export function mountApp(root, host, engine) {
       S.raw = joined.shapes;
       S.bytes = bytes.slice(0); S.partKey = key;
       S.scale = last?.scale || 1;
+      S.orient = { turn: 0, fx: false, fy: false, ...last?.orient };
       await sized(last?.job);
       if (gone()) return;
       remember();
@@ -204,7 +205,11 @@ export function mountApp(root, host, engine) {
   // The drawing at S.scale: analysed here (to draw and choose) and in the
   // engine (to plan). keep: a job to keep (reopened, or resized)
   async function sized(keep) {
-    const shapes = S.scale === 1 ? S.raw : N.transformShapes(S.raw, [S.scale, 0, 0, S.scale, 0, 0]);
+    const o = S.orient, plain = S.scale === 1 && !o.turn && !o.fx && !o.fy;
+    // Flip, then turn a quarter at a time (counter-clockwise), then scale
+    const at = ([x, y]) => { let u = o.fx ? -x : x, v = o.fy ? -y : y; for (let i = 0; i < o.turn; i++) [u, v] = [-v, u]; return [u * S.scale, v * S.scale]; };
+    const [ax, ay] = at([1, 0]), [bx, by] = at([0, 1]);
+    const shapes = plain ? S.raw : N.transformShapes(S.raw, [ax, ay, bx, by, 0, 0]);
     const before = S.groups;
     S.a = N.analyze2d(shapes);
     S.groups = N.groups2d(S.a);
@@ -307,7 +312,7 @@ export function mountApp(root, host, engine) {
   function remember() {
     if (!S.bytes || !S.job) return;
     clearTimeout(saveTimer);
-    const record = { name: S.fileName, bytes: S.bytes, job: S.job, scale: S.scale, savedAt: Date.now() };
+    const record = { name: S.fileName, bytes: S.bytes, job: S.job, scale: S.scale, orient: S.orient, savedAt: Date.now() };
     const key = S.partKey, first = S.recent[0]?.key !== key;
     saveTimer = setTimeout(async () => {
       S.recent = await store.keep(record, S.recent, key);
@@ -422,7 +427,7 @@ export function mountApp(root, host, engine) {
 
   // ---------- step 1 ----------
   // The drawing flat, each shape in its cut's colour; the decisions beside it
-  const CUT_COLORS = { outside: OP_COLORS.cutout, inside: OP_COLORS.inside, pocket: OP_COLORS.pocket, online: OP_COLORS.online, off: '#8a94a3' };
+  const CUT_COLORS = { outside: OP_COLORS.cutout, inside: OP_COLORS.inside, pocket: OP_COLORS.pocket, online: OP_COLORS.online, vcarve: OP_COLORS.vcarve, off: '#8a94a3' };
   const ACCEPT = '.dxf,.svg,.pdf,.ai,.DXF,.SVG,.PDF,.AI';
   function stepDrawing() {
     if (!S.a && !S.loading) {
@@ -459,7 +464,7 @@ export function mountApp(root, host, engine) {
       </div>`;
   }
 
-  const legend = () => ['outside', 'inside', 'pocket', 'online', 'off'].map((k) => `<span style="white-space: nowrap"><span class="ncc-swatch" style="background: ${CUT_COLORS[k]}"></span> ${esc(N.CUT_NAMES[k])}</span>`).join(' ');
+  const legend = () => ['outside', 'inside', 'pocket', 'online', 'vcarve', 'off'].map((k) => `<span style="white-space: nowrap"><span class="ncc-swatch" style="background: ${CUT_COLORS[k]}"></span> ${esc(N.CUT_NAMES[k])}</span>`).join(' ');
 
   // Every shape, its cut's colour; pockets filled, off dashed, selected bold
   function drawingSvg() {
@@ -500,13 +505,13 @@ export function mountApp(root, host, engine) {
   }
 
   // The cuts a shape can take: an open line only on the line
-  const cutsFor = (closed) => (closed ? ['outside', 'inside', 'pocket', 'online', 'off'] : ['online', 'off']);
+  const cutsFor = (closed) => (closed ? ['outside', 'inside', 'pocket', 'online', 'vcarve', 'off'] : ['online', 'vcarve', 'off']);
   // A cut and depth chooser: data-k says what it sets (group key or 'sel')
   function chooser(k, c, closed) {
     const opts = cutsFor(closed).map((x) => `<option value="${x}" ${c.cut === x ? 'selected' : ''}>${esc(N.CUT_NAMES[x])}</option>`).join('');
     const through = c.depth === null || c.depth === undefined;
-    const depthIn = c.cut === 'off' ? '' : `<label class="ncc-chk"><input type="checkbox" data-through="${esc(k)}" ${through ? 'checked' : ''}> Through</label>
-      ${through ? '' : `<input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="Depth (${S.units})" data-depth="${esc(k)}" value="${fmt(c.depth)}"><span class="ncc-unit">${S.units} deep</span>`}`;
+    const depthIn = c.cut === 'off' ? '' : `${c.cut === 'vcarve' ? '' : `<label class="ncc-chk"><input type="checkbox" data-through="${esc(k)}" ${through ? 'checked' : ''}> Through</label>`}
+      ${through && c.cut !== 'vcarve' ? '' : `<input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="Depth (${S.units})" data-depth="${esc(k)}" value="${fmt(c.depth)}"><span class="ncc-unit">${S.units} deep</span>`}`;
     return `<div class="ncc-choose"><select class="ncc-select" data-cut="${esc(k)}" aria-label="Cut">${opts}</select>${depthIn}</div>`;
   }
 
@@ -553,6 +558,11 @@ export function mountApp(root, host, engine) {
     const pct = Math.round(S.scale * 10000) / 100;
     return `<div class="ncc-card">
         <div class="ncc-fields two">${['X', 'Y'].map((ax, k) => `<div class="ncc-field"><label for="ncc-size${k}">${ax} (${S.units})</label><input id="ncc-size${k}" class="ncc-input ncc-mono" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" data-size="${k}" value="${fmt(a.size[k])}"></div>`).join('')}</div>
+        <div class="ncc-seg" style="padding: 3px; margin-top: 8px" role="group" aria-label="Turn or flip the drawing">
+          <button type="button" data-orient="turn" title="Turn the drawing a quarter turn counter-clockwise (swaps X and Y)">${S.orient.turn ? `Turned ${S.orient.turn * 90}\u00b0` : 'Turn 90\u00b0'}</button>
+          <button type="button" class="${S.orient.fx ? 'sel' : ''}" data-orient="fx" title="Mirror the drawing left to right (X)">Flip X</button>
+          <button type="button" class="${S.orient.fy ? 'sel' : ''}" data-orient="fy" title="Mirror the drawing front to back (Y)">Flip Y</button>
+        </div>
         <div class="ncc-row-sub">${pct === 100 ? 'As drawn' : `Scaled to ${pct}%`}${S.info?.units ? ` · the file says ${esc(S.info.units)}` : ''}.${pct !== 100 ? ' <button type="button" class="ncc-link" data-scale="reset">Back to the drawing’s size</button>' : ''}</div>
         ${unitless && pct === 100 && Math.max(raw.w, raw.h) < 50 ? `<div class="ncc-hint">${ICONS.info}<span>Only ${n(Math.max(raw.w, raw.h))} across and the file has no unit: it may be in inches. <button type="button" class="ncc-link" data-scale="inch">Make it inches (× 25.4)</button></span></div>` : ''}
         ${S.info?.notes ? `<div class="ncc-hint">${ICONS.info}<span>${esc(S.info.notes)}</span></div>` : ''}
@@ -706,7 +716,7 @@ export function mountApp(root, host, engine) {
   }
 
   function toolChoices(o) {
-    const kinds = o.kind === 'drill' ? ['drill'] : o.kind === 'face' ? ['surfacing', 'flat'] : o.kind === 'finish3d' ? ['ball', 'flat'] : o.kind === 'chamfer' ? ['vbit', 'chamfer'] : o.kind === 'thread' ? ['threadmill'] : ['online', 'cutout', 'inside'].includes(o.kind) ? ['flat', 'pen', 'drag knife'] : ['flat'];
+    const kinds = o.kind === 'drill' ? ['drill'] : o.kind === 'face' ? ['surfacing', 'flat'] : o.kind === 'finish3d' ? ['ball', 'flat'] : o.kind === 'chamfer' || o.kind === 'vcarve' ? ['vbit', 'chamfer'] : o.kind === 'thread' ? ['threadmill'] : ['online', 'cutout', 'inside'].includes(o.kind) ? ['flat', 'pen', 'drag knife'] : ['flat'];
     const list = S.tools.filter((t) => kinds.includes(t.kind) && (o.angle == null || Math.abs(t.angle / 2 - o.angle) <= 1.5)).sort((a, b) => b.diameter - a.diameter);
     return list.some((t) => t.id === o.tool.id) ? list : [o.tool, ...list];
   }
@@ -728,6 +738,11 @@ export function mountApp(root, host, engine) {
           <div class="ncc-stat"><b class="ncc-mono">${used.length || '–'}</b><span>Tools</span></div>
           <div class="ncc-stat"><b class="ncc-mono">${p ? changes : '–'}</b><span>Tool changes</span></div>
         </div>
+        ${p ? `<div class="ncc-card"><div class="ncc-label">Stock and zero</div>
+          <div class="ncc-row-sub" style="margin: 0">Stock <span class="ncc-mono">${L(p.stock.width)} \u00d7 ${L(p.stock.depth)} \u00d7 ${L(p.stock.thickness)}</span> (X \u00d7 Y \u00d7 Z)</div>
+          <div class="ncc-row-sub" style="margin: 4px 0 0">X Y zero: ${esc(zeroName(S.job.zero.xy))} of the stock</div>
+          <div class="ncc-row-sub" style="margin: 4px 0 0">Z zero: ${S.job.zero.z === 'bed' ? 'on the bed' : 'on top of the stock'}</div>
+        </div>` : ''}
         <div class="ncc-card ncc-fill"><div class="ncc-label">Checked</div>${checks()}</div>
         ${S.slow ? `<div class="ncc-hint">${ICONS.info}<span>${esc(S.slow)}</span></div>` : ''}
         <div class="ncc-card">
@@ -1050,6 +1065,11 @@ export function mountApp(root, host, engine) {
       if (!S.job.stock.fit && st) Object.assign(S.job.stock, { width: st.width, depth: st.depth, thickness: st.thickness });
       return changed();
     }
+    if (d.orient) {
+      const o = S.orient;
+      if (d.orient === 'turn') o.turn = (o.turn + 1) % 4; else o[d.orient] = !o[d.orient];
+      return rescale(S.scale);
+    }
     if (d.scale === 'reset') return rescale(1);
     if (d.scale === 'inch') return rescale(N.units.INCH);
     if (d.act === 'unselect') { S.sel = new Set(); return render(); }
@@ -1164,7 +1184,7 @@ export function mountApp(root, host, engine) {
         if (t.dataset.cut !== undefined) {
           o.cut = t.value;
           // Through for the profiles; a depth for clearing and lines
-          o.depth = t.value === 'pocket' || t.value === 'online' ? (o.depth ?? S.job.depths[t.value]) : (t.value === 'off' ? o.depth : null);
+          o.depth = t.value === 'pocket' || t.value === 'online' || t.value === 'vcarve' ? (o.depth ?? S.job.depths[t.value]) : (t.value === 'off' ? o.depth : null);
         } else if (t.dataset.through !== undefined) o.depth = t.checked ? null : Math.max(0.1, Math.min(S.job.depths[o.cut] || S.job.depths.pocket, (S.job.stock.thickness || 6) - 0.5));
         else {
           const v = mmOf(t);

@@ -356,3 +356,93 @@ test('feeds: a small bit keeps its chip (feeds 0.2.0)', () => {
   const big = N.feeds({ diameter: 6, flutes: 2, fluteLength: 20, type: 'flat' }, 'mdf', 'smooth');
   assert.ok(big.feed >= 150);
 });
+
+// A roughing pass leaves its tabs where the finishing pass does: the finishing
+// pass is on a shorter loop, so evenly spaced tabs on each drift apart and the
+// finishing pass cuts the tab's ends away
+test('tabs: the roughing and finishing passes lift at the same places', () => {
+  // A round part: the loop the roughing pass makes is longer, by 2 pi times the allowance
+  const shapes = N.readDxf(dxf({ entities: [circle('0', 30, 30, 12)] })).shapes;
+  const a = N.analyze2d(shapes);
+  const job = { ...N.defaultJob(a, 6), finish: 'balanced', zero: { xy: 'front-left', z: 'bed' }, tabs: { enabled: true, count: 6, height: 3, length: 5 } };
+  const g = N.gcode(N.toolpaths(N.plan2d(a, tools, job)));
+  // Runs of moves at the tab height (Z3) on the last two laps: [x, y] ends of each, by pass
+  let x = 0, y = 0, z = 0, lap = -1;
+  const runs = [];
+  let cur = null;
+  for (const ln of g.split('\n')) {
+    const m = Object.fromEntries([...ln.matchAll(/([XYZ])(-?[\d.]+)/g)].map((q) => [q[1], +q[2]]));
+    const px = x, py = y, pz = z;
+    x = m.X ?? x; y = m.Y ?? y; z = m.Z ?? z;
+    if (/^G0\b/.test(ln) && z > 6.5 && pz <= 6.5) lap++;
+    if (Math.abs(z - 3) < 0.01 && Math.abs(pz - 3) < 0.01 && /^[XY]|^G1/.test(ln)) {
+      if (!cur || cur.lap !== lap) { cur = { lap, pts: [[px, py]] }; runs.push(cur); }
+      cur.pts.push([x, y]);
+    } else if (cur && Math.abs(z - 3) > 0.01) cur = null;
+  }
+  const mid = (r) => { const p = r.pts; return [(p[0][0] + p[p.length - 1][0]) / 2, (p[0][1] + p[p.length - 1][1]) / 2]; };
+  // A whole tab is 2 r + 5 mm long on the path; shorter runs are the ramps through Z3
+  const len = (r) => r.pts.slice(1).reduce((t, q, i) => t + Math.hypot(q[0] - r.pts[i][0], q[1] - r.pts[i][1]), 0);
+  runs.splice(0, runs.length, ...runs.filter((r) => len(r) > 9));
+  const laps = [...new Set(runs.map((r) => r.lap))];
+  assert.equal(laps.length, 2, 'a roughing and a finishing pass');
+  // Each tab is lifted over once per step-down level: one middle per tab
+  const uniq = (ms) => ms.filter((m, i) => !ms.slice(0, i).some((o) => Math.hypot(o[0] - m[0], o[1] - m[1]) < 1.5));
+  const [rough, fin] = laps.map((l) => uniq(runs.filter((r) => r.lap === l).map(mid)));
+  assert.equal(rough.length, 6); assert.equal(fin.length, 6);
+  for (const f of fin) assert.ok(Math.min(...rough.map((r) => Math.hypot(r[0] - f[0], r[1] - f[1]))) < 0.3, `a finishing tab at ${f} has no roughing tab on it`);
+});
+
+// Turn and flip: a mirrored or turned drawing is planned like the original, so
+// it cuts the same amount of wood in the same number of moves
+test('a drawing turned or flipped is cut the same way', () => {
+  const base = N.readDxf(ornament()).shapes;
+  const sig = (shapes) => {
+    const a = N.analyze2d(shapes);
+    const p = N.toolpaths(N.plan2d(a, tools, N.defaultJob(a, 6)));
+    const { hm } = N.simulate(p, 0.4);
+    let cut = 0; for (let i = 0; i < hm.h.length; i++) cut += 6 - hm.h[i];
+    return { ops: p.ops.map((o) => o.kind).join(), cut: Math.round(cut * hm.cell * hm.cell), w: Math.round(a.size[0]), d: Math.round(a.size[1]) };
+  };
+  const was = sig(base);
+  const flipX = sig(N.transformShapes(base, [-1, 0, 0, 1, 0, 0]));
+  const flipY = sig(N.transformShapes(base, [1, 0, 0, -1, 0, 0]));
+  const turned = sig(N.transformShapes(base, [0, 1, -1, 0, 0, 0]));
+  assert.equal(flipX.ops, was.ops); assert.equal(flipY.ops, was.ops); assert.equal(turned.ops, was.ops);
+  assert.ok(Math.abs(flipX.cut - was.cut) / was.cut < 0.03, `flip X cut ${flipX.cut} vs ${was.cut}`);
+  assert.ok(Math.abs(flipY.cut - was.cut) / was.cut < 0.03, `flip Y cut ${flipY.cut} vs ${was.cut}`);
+  assert.ok(Math.abs(turned.cut - was.cut) / was.cut < 0.03, `turned cut ${turned.cut} vs ${was.cut}`);
+  assert.deepEqual([turned.w, turned.d], [was.d, was.w]);
+});
+
+test('V-carve on the line: a V-bit along every line, the tip at the depth', () => {
+  const a = N.analyze2d(sample());
+  const job = { ...N.defaultJob(a, 6), layers: { PART: { cut: 'off' }, POCKET: { cut: 'off' }, LINE: { cut: 'vcarve', depth: 1.5 } } };
+  const plan = N.plan2d(a, tools, job);
+  const v = plan.ops.filter((o) => o.kind === 'vcarve');
+  assert.equal(v.length, 1);
+  assert.equal(v[0].tool.kind, 'vbit');
+  assert.equal(v[0].lines.length, 1);
+  assert.ok(Math.abs(v[0].zBottom - (6 - 1.5)) < 1e-9);
+  // 90 degree bit: 3 wide at the top for 1.5 deep
+  assert.ok(Math.abs(v[0].width - 2 * 1.5 * Math.tan((v[0].tool.angle * Math.PI) / 360)) < 1e-9);
+  const cut = N.toolpaths(plan).ops.find((o) => o.kind === 'vcarve');
+  const zs = cut.moves.filter((m) => !m.r).map((m) => m.z);
+  assert.ok(Math.abs(Math.min(...zs) - 4.5) < 1e-6, `deepest ${Math.min(...zs)}`);
+});
+
+test('V-carve on a closed shape follows its outline; no V-bit: a warning, not a crash', () => {
+  const a = N.analyze2d(sample());
+  const job = { ...N.defaultJob(a, 6), layers: { PART: { cut: 'vcarve', depth: 1 }, POCKET: { cut: 'off' }, LINE: { cut: 'off' } } };
+  const v = N.plan2d(a, tools, job).ops.filter((o) => o.kind === 'vcarve');
+  assert.ok(v.length && v[0].lines.some((l) => l.closed));
+  const none = N.plan2d(a, tools.filter((t) => t.kind !== 'vbit' && t.kind !== 'chamfer'), job);
+  assert.ok(none.warnings.some((w) => /V-bit/.test(w.text)));
+  assert.ok(!none.ops.some((o) => o.kind === 'vcarve'));
+});
+
+test('V-carve passes the simulator: no collisions, the groove is cut', () => {
+  const { p } = run(sample(), (j) => ({ ...j, layers: { PART: { cut: 'outside' }, POCKET: { cut: 'off' }, LINE: { cut: 'vcarve', depth: 1 } } }));
+  assert.ok(p.ops.some((o) => o.kind === 'vcarve'));
+  assert.equal(N.simulate(p, 0.25).collisions.length, 0);
+});
