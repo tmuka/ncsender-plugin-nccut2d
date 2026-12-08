@@ -505,14 +505,16 @@ export function mountApp(root, host, engine) {
   }
 
   // The cuts a shape can take: an open line only on the line
+  const CUT_SHORT = { outside: 'Outer', inside: 'Inner', pocket: 'Clear', online: 'On line', vcarve: 'V-carve', off: 'Off' };
   const cutsFor = (closed) => (closed ? ['outside', 'inside', 'pocket', 'online', 'vcarve', 'off'] : ['online', 'vcarve', 'off']);
   // A cut and depth chooser: data-k says what it sets (group key or 'sel')
   function chooser(k, c, closed) {
-    const opts = cutsFor(closed).map((x) => `<option value="${x}" ${c.cut === x ? 'selected' : ''}>${esc(N.CUT_NAMES[x])}</option>`).join('');
+    // Every choice in view: radios drawn as a segmented toggle (the change event, value and data-cut are as a select's)
+    const opts = cutsFor(closed).map((x) => `<label class="${c.cut === x ? 'sel' : ''}" title="${esc(N.CUT_NAMES[x])}"><input type="radio" name="cut-${esc(k)}" value="${x}" data-cut="${esc(k)}" ${c.cut === x ? 'checked' : ''}>${esc(CUT_SHORT[x])}</label>`).join('');
     const through = c.depth === null || c.depth === undefined;
     const depthIn = c.cut === 'off' ? '' : `${c.cut === 'vcarve' ? '' : `<label class="ncc-chk"><input type="checkbox" data-through="${esc(k)}" ${through ? 'checked' : ''}> Through</label>`}
       ${through && c.cut !== 'vcarve' ? '' : `<input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="Depth (${S.units})" data-depth="${esc(k)}" value="${fmt(c.depth)}"><span class="ncc-unit">${S.units} deep</span>`}`;
-    return `<div class="ncc-choose"><select class="ncc-select" data-cut="${esc(k)}" aria-label="Cut">${opts}</select>${depthIn}</div>`;
+    return `<div class="ncc-choose"><div class="ncc-cutseg" role="radiogroup" aria-label="Cut">${opts}</div>${depthIn}</div>`;
   }
 
   function decisionsCard() {
