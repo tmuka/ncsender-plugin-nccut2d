@@ -400,3 +400,35 @@ test('a drawing turned or flipped is cut the same way', () => {
   assert.ok(Math.abs(turned.cut - was.cut) / was.cut < 0.03, `turned cut ${turned.cut} vs ${was.cut}`);
   assert.deepEqual([turned.w, turned.d], [was.d, was.w]);
 });
+
+test('V-carve on the line: a V-bit along every line, the tip at the depth', () => {
+  const a = N.analyze2d(sample());
+  const job = { ...N.defaultJob(a, 6), layers: { PART: { cut: 'off' }, POCKET: { cut: 'off' }, LINE: { cut: 'vcarve', depth: 1.5 } } };
+  const plan = N.plan2d(a, tools, job);
+  const v = plan.ops.filter((o) => o.kind === 'vcarve');
+  assert.equal(v.length, 1);
+  assert.equal(v[0].tool.kind, 'vbit');
+  assert.equal(v[0].lines.length, 1);
+  assert.ok(Math.abs(v[0].zBottom - (6 - 1.5)) < 1e-9);
+  // 90 degree bit: 3 wide at the top for 1.5 deep
+  assert.ok(Math.abs(v[0].width - 2 * 1.5 * Math.tan((v[0].tool.angle * Math.PI) / 360)) < 1e-9);
+  const cut = N.toolpaths(plan).ops.find((o) => o.kind === 'vcarve');
+  const zs = cut.moves.filter((m) => !m.r).map((m) => m.z);
+  assert.ok(Math.abs(Math.min(...zs) - 4.5) < 1e-6, `deepest ${Math.min(...zs)}`);
+});
+
+test('V-carve on a closed shape follows its outline; no V-bit: a warning, not a crash', () => {
+  const a = N.analyze2d(sample());
+  const job = { ...N.defaultJob(a, 6), layers: { PART: { cut: 'vcarve', depth: 1 }, POCKET: { cut: 'off' }, LINE: { cut: 'off' } } };
+  const v = N.plan2d(a, tools, job).ops.filter((o) => o.kind === 'vcarve');
+  assert.ok(v.length && v[0].lines.some((l) => l.closed));
+  const none = N.plan2d(a, tools.filter((t) => t.kind !== 'vbit' && t.kind !== 'chamfer'), job);
+  assert.ok(none.warnings.some((w) => /V-bit/.test(w.text)));
+  assert.ok(!none.ops.some((o) => o.kind === 'vcarve'));
+});
+
+test('V-carve passes the simulator: no collisions, the groove is cut', () => {
+  const { p } = run(sample(), (j) => ({ ...j, layers: { PART: { cut: 'outside' }, POCKET: { cut: 'off' }, LINE: { cut: 'vcarve', depth: 1 } } }));
+  assert.ok(p.ops.some((o) => o.kind === 'vcarve'));
+  assert.equal(N.simulate(p, 0.25).collisions.length, 0);
+});

@@ -427,7 +427,7 @@ export function mountApp(root, host, engine) {
 
   // ---------- step 1 ----------
   // The drawing flat, each shape in its cut's colour; the decisions beside it
-  const CUT_COLORS = { outside: OP_COLORS.cutout, inside: OP_COLORS.inside, pocket: OP_COLORS.pocket, online: OP_COLORS.online, off: '#8a94a3' };
+  const CUT_COLORS = { outside: OP_COLORS.cutout, inside: OP_COLORS.inside, pocket: OP_COLORS.pocket, online: OP_COLORS.online, vcarve: OP_COLORS.vcarve, off: '#8a94a3' };
   const ACCEPT = '.dxf,.svg,.pdf,.ai,.DXF,.SVG,.PDF,.AI';
   function stepDrawing() {
     if (!S.a && !S.loading) {
@@ -464,7 +464,7 @@ export function mountApp(root, host, engine) {
       </div>`;
   }
 
-  const legend = () => ['outside', 'inside', 'pocket', 'online', 'off'].map((k) => `<span style="white-space: nowrap"><span class="ncc-swatch" style="background: ${CUT_COLORS[k]}"></span> ${esc(N.CUT_NAMES[k])}</span>`).join(' ');
+  const legend = () => ['outside', 'inside', 'pocket', 'online', 'vcarve', 'off'].map((k) => `<span style="white-space: nowrap"><span class="ncc-swatch" style="background: ${CUT_COLORS[k]}"></span> ${esc(N.CUT_NAMES[k])}</span>`).join(' ');
 
   // Every shape, its cut's colour; pockets filled, off dashed, selected bold
   function drawingSvg() {
@@ -505,13 +505,13 @@ export function mountApp(root, host, engine) {
   }
 
   // The cuts a shape can take: an open line only on the line
-  const cutsFor = (closed) => (closed ? ['outside', 'inside', 'pocket', 'online', 'off'] : ['online', 'off']);
+  const cutsFor = (closed) => (closed ? ['outside', 'inside', 'pocket', 'online', 'vcarve', 'off'] : ['online', 'vcarve', 'off']);
   // A cut and depth chooser: data-k says what it sets (group key or 'sel')
   function chooser(k, c, closed) {
     const opts = cutsFor(closed).map((x) => `<option value="${x}" ${c.cut === x ? 'selected' : ''}>${esc(N.CUT_NAMES[x])}</option>`).join('');
     const through = c.depth === null || c.depth === undefined;
-    const depthIn = c.cut === 'off' ? '' : `<label class="ncc-chk"><input type="checkbox" data-through="${esc(k)}" ${through ? 'checked' : ''}> Through</label>
-      ${through ? '' : `<input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="Depth (${S.units})" data-depth="${esc(k)}" value="${fmt(c.depth)}"><span class="ncc-unit">${S.units} deep</span>`}`;
+    const depthIn = c.cut === 'off' ? '' : `${c.cut === 'vcarve' ? '' : `<label class="ncc-chk"><input type="checkbox" data-through="${esc(k)}" ${through ? 'checked' : ''}> Through</label>`}
+      ${through && c.cut !== 'vcarve' ? '' : `<input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="Depth (${S.units})" data-depth="${esc(k)}" value="${fmt(c.depth)}"><span class="ncc-unit">${S.units} deep</span>`}`;
     return `<div class="ncc-choose"><select class="ncc-select" data-cut="${esc(k)}" aria-label="Cut">${opts}</select>${depthIn}</div>`;
   }
 
@@ -716,7 +716,7 @@ export function mountApp(root, host, engine) {
   }
 
   function toolChoices(o) {
-    const kinds = o.kind === 'drill' ? ['drill'] : o.kind === 'face' ? ['surfacing', 'flat'] : o.kind === 'finish3d' ? ['ball', 'flat'] : o.kind === 'chamfer' ? ['vbit', 'chamfer'] : o.kind === 'thread' ? ['threadmill'] : ['online', 'cutout', 'inside'].includes(o.kind) ? ['flat', 'pen', 'drag knife'] : ['flat'];
+    const kinds = o.kind === 'drill' ? ['drill'] : o.kind === 'face' ? ['surfacing', 'flat'] : o.kind === 'finish3d' ? ['ball', 'flat'] : o.kind === 'chamfer' || o.kind === 'vcarve' ? ['vbit', 'chamfer'] : o.kind === 'thread' ? ['threadmill'] : ['online', 'cutout', 'inside'].includes(o.kind) ? ['flat', 'pen', 'drag knife'] : ['flat'];
     const list = S.tools.filter((t) => kinds.includes(t.kind) && (o.angle == null || Math.abs(t.angle / 2 - o.angle) <= 1.5)).sort((a, b) => b.diameter - a.diameter);
     return list.some((t) => t.id === o.tool.id) ? list : [o.tool, ...list];
   }
@@ -1184,7 +1184,7 @@ export function mountApp(root, host, engine) {
         if (t.dataset.cut !== undefined) {
           o.cut = t.value;
           // Through for the profiles; a depth for clearing and lines
-          o.depth = t.value === 'pocket' || t.value === 'online' ? (o.depth ?? S.job.depths[t.value]) : (t.value === 'off' ? o.depth : null);
+          o.depth = t.value === 'pocket' || t.value === 'online' || t.value === 'vcarve' ? (o.depth ?? S.job.depths[t.value]) : (t.value === 'off' ? o.depth : null);
         } else if (t.dataset.through !== undefined) o.depth = t.checked ? null : Math.max(0.1, Math.min(S.job.depths[o.cut] || S.job.depths.pocket, (S.job.stock.thickness || 6) - 0.5));
         else {
           const v = mmOf(t);
