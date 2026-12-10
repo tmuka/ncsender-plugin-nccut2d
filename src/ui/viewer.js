@@ -429,6 +429,7 @@ export class Viewer {
     const nx = hm.nx, ny = hm.ny, H = hm.h;
     const pos = geo.attributes.position, col = geo.attributes.color, nor = geo.attributes.normal, wall = geo.attributes.wall;
     const c = new THREE.Color();
+    const oc0 = (o) => opColors[o - 1];
     const a0 = Math.max(0, j0), a1 = Math.min(ny - 1, j1);
     const step = hm.cell * 1.5;
     // Largest rise (sign 1) or drop (sign -1) to any of the 8 neighbours:
@@ -448,9 +449,10 @@ export class Viewer {
       pos.array[k * 3 + 1] = hm.y0 + j * hm.cell + (hm.sy ? hm.sy[k] : 0);
       pos.array[k * 3 + 2] = H[k];
       const o = hm.op[k];
-      // A column on a wall (a neighbour much lower) is the cut's side, not the
-      // chamfer's slope: it keeps the stock color, so the pink stops at the edge
-      if (o && !(hm.wx && (hm.wx[k] || hm.wy[k]) && jump(i, j, -1) > step)) {
+      // A column beside a wall (a neighbour much higher or lower) keeps the
+      // stock color: a tall wall triangle would blend the chamfer's tint at its
+      // top into the cut's tint at its floor, down the whole wall
+      if (o && (oc0(o).ink || (jump(i, j, -1) <= step && jump(i, j, 1) <= step))) {
         const oc = opColors[o - 1];
         if (oc.ink) c.copy(base).lerp(oc, 0.9);
         else {
