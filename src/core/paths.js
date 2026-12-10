@@ -347,7 +347,9 @@ function chamfer(path, levels, fd) {
         const s0 = (i / n) * loop.length, s1 = all ? s0 + loop.length : (j / n) * loop.length;
         if (!all && s1 - s0 < 0.5) continue; // a stretch too short to matter
         const [x, y] = loop.at(s0);
-        for (const z of depthLevels(lv.z, lv.z - lv.depth, fd.stepdown)) {
+        // A V-bit's chamfer is a light cut: two passes at most, however small the
+        // material's step-down (aluminum's 0.15 mm made five laps of every edge)
+        for (const z of depthLevels(lv.z, lv.z - lv.depth, Math.max(fd.stepdown, lv.depth / 2))) {
           if (!all) path.goTo(x, y, lv.z);
           else if (!path.at || Math.hypot(path.at.x - x, path.at.y - y) > 1e-6) path.goTo(x, y, lv.z);
           path.feed(x, y, z, fd.plunge);
@@ -510,7 +512,7 @@ function drill(path, centers, fd, zTop, zBottom, d) {
 // `mids`: the distances along this loop of the tabs' middles when they are
 // not evenly spaced (a roughing pass puts them where the finishing pass does)
 function makeTabs(length, job, r, zPartBottom, mids = null) {
-  const count = Math.max(0, Math.round(job.tabs.count));
+  const count = mids ? mids.length : Math.max(0, Math.round(job.tabs.count));
   if (!job.tabs.enabled || !count) return null;
   // The tool's center lifts for the bridge plus its own width
   const bridge = job.tabs.length ?? tabDefaults(job.material).length;
@@ -560,10 +562,13 @@ function tabAnchors(loops, count) {
   }
   return out;
 }
+// A roughing loop leaves its tabs at the finishing tabs it passes. One that
+// doesn't pass a tab (a notch the roughing allowance closes up) leaves none
+// there; evenly spaced tabs of its own would put them where the finishing
+// pass, which has its tabs elsewhere, cuts them away.
 function anchoredMids(loop, anchors, count, within) {
   if (!anchors || !anchors.length) return null;
-  const near = anchors.map((q) => loop.project(q)).filter((m) => m.dist <= within).map((m) => m.at).sort((a, b) => a - b);
-  return near.length === count ? near : null;
+  return anchors.map((q) => loop.project(q)).filter((m) => m.dist <= within).map((m) => m.at).sort((a, b) => a - b);
 }
 
 function cutout(path, footprint, r, fd, zTop, zBottom, job, allowance) {
