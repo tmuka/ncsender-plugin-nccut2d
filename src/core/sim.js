@@ -102,13 +102,18 @@ export function cutMoveExact(hm, tool, a, b, opIndex) {
   const { h, sx, sy, wx, wy, gap, deep, nx, ny } = hm;
   const band = 1.5 * cell, reach = rc + 1.5;
   // One column against the tool at height z, its axis (gx, gy) away in cells
-  const visit = (idx, gx, gy, z) => {
+  const visit = (idx, gx0, gy0, z) => {
+    // A column already moved onto a flat tool's edge (the rim of its wall) is
+    // cut by a V-bit or ball where it is drawn, and keeps its place: measured
+    // from its grid spot its height would wander along the rim
+    const onWall = !flat && (wx[idx] || wy[idx]);
+    const gx = onWall ? gx0 + sx[idx] / cell : gx0, gy = onWall ? gy0 + sy[idx] / cell : gy0;
     const dc = Math.hypot(gx, gy);
     if (dc > reach) return;
     const d = dc * cell;
     if (d <= r) {
       const zz = z + tip(d);
-      if (h[idx] > zz + 1e-4) { h[idx] = zz; hm.op[idx] = opIndex + 1; gap[idx] = Infinity; deep[idx] = -Infinity; }
+      if (h[idx] > zz + 1e-4) { h[idx] = zz; hm.op[idx] = opIndex + 1; if (onWall) return; gap[idx] = Infinity; deep[idx] = -Infinity; }
       else if (h[idx] < zz - 1e-4) return;
       // The bottom of a wall, moved out onto the edge it is deepest inside
       if (r - d > deep[idx]) {
