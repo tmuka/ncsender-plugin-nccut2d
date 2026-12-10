@@ -524,8 +524,17 @@ export class Viewer {
     let tip;
     if (tool.kind === 'vbit' || tool.kind === 'chamfer' || tool.kind === 'drill') {
       const h = r / Math.tan(((tool.angle || (tool.kind === 'drill' ? 118 : 90)) * Math.PI) / 360);
-      tip = new THREE.Mesh(new THREE.ConeGeometry(r, h, 48), metal);
-      tip.rotation.x = -Math.PI / 2; tip.position.z = h / 2;
+      // The cone, then the bit's full-width body up to the shank (without it
+      // the point floats below the shaft)
+      tip = new THREE.Group();
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 48), metal);
+      cone.rotation.x = -Math.PI / 2; cone.position.z = h / 2;
+      tip.add(cone);
+      if (flute > h) {
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, flute - h, 48), metal);
+        body.rotation.x = Math.PI / 2; body.position.z = h + (flute - h) / 2;
+        tip.add(body);
+      }
     } else if (tool.kind === 'ball') {
       // Flutes down to a round end, its lowest point at the tip
       tip = new THREE.Group();

@@ -446,3 +446,10 @@ test('V-carve passes the simulator: no collisions, the groove is cut', () => {
   assert.ok(p.ops.some((o) => o.kind === 'vcarve'));
   assert.equal(N.simulate(p, 0.25).collisions.length, 0);
 });
+
+test('a chamfer takes two passes at most, even with a small step-down (aluminum)', async () => {
+  const { p } = run(sample(), (j) => ({ ...j, material: 'aluminum', chamfer: { size: 1, edges: 'all' } }));
+  const ch = p.ops.find((o) => o.kind === 'chamfer');
+  const zs = new Set(ch.moves.filter((m) => !m.r).map((m) => +m.z.toFixed(3)));
+  assert.ok(zs.size <= 2, `levels: ${[...zs].join(', ')}`);
+});

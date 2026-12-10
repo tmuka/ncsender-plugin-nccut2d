@@ -347,7 +347,9 @@ function chamfer(path, levels, fd) {
         const s0 = (i / n) * loop.length, s1 = all ? s0 + loop.length : (j / n) * loop.length;
         if (!all && s1 - s0 < 0.5) continue; // a stretch too short to matter
         const [x, y] = loop.at(s0);
-        for (const z of depthLevels(lv.z, lv.z - lv.depth, fd.stepdown)) {
+        // A V-bit's chamfer is a light cut: two passes at most, however small the
+        // material's step-down (aluminum's 0.15 mm made five laps of every edge)
+        for (const z of depthLevels(lv.z, lv.z - lv.depth, Math.max(fd.stepdown, lv.depth / 2))) {
           if (!all) path.goTo(x, y, lv.z);
           else if (!path.at || Math.hypot(path.at.x - x, path.at.y - y) > 1e-6) path.goTo(x, y, lv.z);
           path.feed(x, y, z, fd.plunge);
