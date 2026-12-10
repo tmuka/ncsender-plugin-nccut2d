@@ -448,7 +448,9 @@ export class Viewer {
       pos.array[k * 3 + 1] = hm.y0 + j * hm.cell + (hm.sy ? hm.sy[k] : 0);
       pos.array[k * 3 + 2] = H[k];
       const o = hm.op[k];
-      if (o) {
+      // A column on a wall (a neighbour much lower) is the cut's side, not the
+      // chamfer's slope: it keeps the stock color, so the pink stops at the edge
+      if (o && !(hm.wx && (hm.wx[k] || hm.wy[k]) && jump(i, j, -1) > step)) {
         const oc = opColors[o - 1];
         if (oc.ink) c.copy(base).lerp(oc, 0.9);
         else {
