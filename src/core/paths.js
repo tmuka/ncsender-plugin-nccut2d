@@ -512,7 +512,7 @@ function drill(path, centers, fd, zTop, zBottom, d) {
 // `mids`: the distances along this loop of the tabs' middles when they are
 // not evenly spaced (a roughing pass puts them where the finishing pass does)
 function makeTabs(length, job, r, zPartBottom, mids = null) {
-  const count = Math.max(0, Math.round(job.tabs.count));
+  const count = mids ? mids.length : Math.max(0, Math.round(job.tabs.count));
   if (!job.tabs.enabled || !count) return null;
   // The tool's center lifts for the bridge plus its own width
   const bridge = job.tabs.length ?? tabDefaults(job.material).length;
@@ -562,10 +562,13 @@ function tabAnchors(loops, count) {
   }
   return out;
 }
+// A roughing loop leaves its tabs at the finishing tabs it passes. One that
+// doesn't pass a tab (a notch the roughing allowance closes up) leaves none
+// there; evenly spaced tabs of its own would put them where the finishing
+// pass, which has its tabs elsewhere, cuts them away.
 function anchoredMids(loop, anchors, count, within) {
   if (!anchors || !anchors.length) return null;
-  const near = anchors.map((q) => loop.project(q)).filter((m) => m.dist <= within).map((m) => m.at).sort((a, b) => a - b);
-  return near.length === count ? near : null;
+  return anchors.map((q) => loop.project(q)).filter((m) => m.dist <= within).map((m) => m.at).sort((a, b) => a - b);
 }
 
 function cutout(path, footprint, r, fd, zTop, zBottom, job, allowance) {
