@@ -177,12 +177,25 @@ export function choiceFor(a, job, i, group = null) {
   return { cut: open ? cut : 'online', depth: cut === 'vcarve' && (depth === null || depth === undefined) ? job.depths.vcarve ?? 1 : depth };
 }
 
+// The stock is as big as the shapes that are cut need (the drawing's other
+// shapes, set to Off, stay out of it), centred on them. Everything off: the
+// whole drawing.
+export function usedBounds(a, job) {
+  const gOf = groupOf(groups2d(a));
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  a.shapes.forEach((s, i) => {
+    if (choiceFor(a, job, i, gOf).cut === 'off') return;
+    for (const [x, y] of s.pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  });
+  return x1 >= x0 ? { x0, y0, x1, y1 } : { x0: 0, y0: 0, x1: a.size[0], y1: a.size[1] };
+}
+
 export function stockBox(a, job) {
-  const [w, d] = a.size, s = job.stock;
+  const u = usedBounds(a, job), w = u.x1 - u.x0, d = u.y1 - u.y0, s = job.stock;
   const W = s.fit ? w + 2 * s.margin : Math.max(w, s.width);
   const D = s.fit ? d + 2 * s.margin : Math.max(d, s.depth);
-  const T = s.thickness;
-  return { minX: (w - W) / 2, minY: (d - D) / 2, maxX: (w + W) / 2, maxY: (d + D) / 2, bottom: 0, top: T, width: W, depth: D, thickness: T };
+  const T = s.thickness, cx = (u.x0 + u.x1) / 2, cy = (u.y0 + u.y1) / 2;
+  return { minX: cx - W / 2, minY: cy - D / 2, maxX: cx + W / 2, maxY: cy + D / 2, bottom: 0, top: T, width: W, depth: D, thickness: T };
 }
 
 export function zeroPoint(stock, zero) {

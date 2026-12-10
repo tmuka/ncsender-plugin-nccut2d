@@ -453,3 +453,22 @@ test('a chamfer takes two passes at most, even with a small step-down (aluminum)
   const zs = new Set(ch.moves.filter((m) => !m.r).map((m) => +m.z.toFixed(3)));
   assert.ok(zs.size <= 2, `levels: ${[...zs].join(', ')}`);
 });
+
+test('stock: sized to the shapes that are cut, not the shapes set to Off', () => {
+  // Three separate 20 x 20 parts in a row, 40 mm apart
+  const rect = (x) => lwpoly('PART', [[x, 0], [x + 20, 0], [x + 20, 20], [x, 20]], true);
+  const a = N.analyze2d(N.readDxf(dxf({ entities: [rect(0), rect(40), rect(80)] })).shapes);
+  const job = N.defaultJob(a, 6);
+  const all = N.stockBox(a, job);
+  assert.ok(Math.abs(all.width - 110) < 1e-6, 'all three: 100 + 2 x 5');
+  const one = N.stockBox(a, { ...job, shapes: { 0: { cut: 'off' }, 1: { cut: 'off' } } });
+  assert.ok(Math.abs(one.width - 30) < 1e-6 && Math.abs(one.depth - 30) < 1e-6, 'one part: 20 + 2 x 5');
+  // The stock sits around the third part
+  assert.ok(Math.abs(one.minX - 75) < 1e-6 && Math.abs(one.maxX - 105) < 1e-6);
+  // Everything off: the whole drawing, as before
+  const none = N.stockBox(a, { ...job, shapes: { 0: { cut: 'off' }, 1: { cut: 'off' }, 2: { cut: 'off' } } });
+  assert.ok(Math.abs(none.width - 110) < 1e-6);
+  // The program uses it: the zero follows the smaller stock
+  const plan = N.plan2d(a, tools, { ...job, shapes: { 0: { cut: 'off' }, 1: { cut: 'off' } } });
+  assert.ok(Math.abs(plan.stock.width - 30) < 1e-6 && Math.abs(plan.zero.x - 75) < 1e-6);
+});
