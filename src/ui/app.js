@@ -800,9 +800,10 @@ export function mountApp(root, host, engine) {
     // A coarser grid on a small computer: half the cutting to show
     let cell = N.HeightMap.cellFor(p.stock, smallHere() ? 380 * 380 : 520 * 520);
     // A chamfer a fraction of a millimetre wide is only a few cells across on
-    // that grid and shows as ridges: finer for it, as far as 900 x 900 cells
+    // that grid and shows as ridges: ten cells across it, as far as 1400 x
+    // 1400 cells (900 x 900 on a small computer)
     const ch = p.ops.find((o) => o.enabled !== false && o.kind === 'chamfer');
-    if (ch && ch.size > 0) cell = Math.min(cell, Math.max(ch.size / 6, N.HeightMap.cellFor(p.stock, 900 * 900)));
+    if (ch && ch.size > 0) cell = Math.min(cell, Math.max(ch.size / (smallHere() ? 6 : 10), Math.max(p.stock.width, p.stock.depth) / (smallHere() ? 900 : 1400)));
     PLAY.ops = ops;
     PLAY.hm = N.edgeMap(new N.HeightMap(p.stock, cell));
     // A pen's ink and a drag knife's slit read against any stock: strong, dark marks
