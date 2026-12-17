@@ -262,7 +262,8 @@ function pocket(path, region, r, fd, zTop, zBottom, allowance, lift = null, entr
         if (!linkClear(from, next.at(s), allowed)) {
           // Something is in the way: lift and come down on the next loop
           [sx, sy] = next.at(s);
-          const up = path.travel ? Math.max(zFrom + 1, Math.min(lift ?? Infinity, path.travel({ x: from[0], y: from[1] }, { x: sx, y: sy }))) : lift ?? zFrom + 1;
+          // (in 2D what's in the way is an island of the part: it stands to the stock's top, not just above the last level)
+          const up = path.travel ? Math.max(zFrom + 1, Math.min(lift ?? Infinity, path.travel({ x: from[0], y: from[1] }, { x: sx, y: sy }))) : lift ?? zTop + 1;
           path.rapid(from[0], from[1], up);
           path.rapid(sx, sy, up);
           const safe = Math.max(zFrom, entry ? entry(sx, sy) : zFrom) + 1;
