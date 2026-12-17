@@ -446,3 +446,23 @@ test('V-carve passes the simulator: no collisions, the groove is cut', () => {
   assert.ok(p.ops.some((o) => o.kind === 'vcarve'));
   assert.equal(N.simulate(p, 0.25).collisions.length, 0);
 });
+
+test('a pocket round letters: a link between clearing rings that a letter blocks lifts over the stock, not into the letter', () => {
+  // Letters E and L standing in a pocket that hugs them (its outline 5 or 8 mm out), 10 mm deep in several
+  // levels. Lifting only 1 mm over the last level made fast moves through the letters (6 and 3 of them).
+  const E = [[0, 0], [26, 0], [26, 8], [8, 8], [8, 18], [22, 18], [22, 24], [8, 24], [8, 32], [26, 32], [26, 40], [0, 40]];
+  const L = [[34, 0], [60, 0], [60, 8], [42, 8], [42, 40], [34, 40]];
+  const letters = [E, L].map((l) => l.map(([x, y]) => [x + 20, y + 20]));
+  for (const lip of [5, 8]) {
+    const outline = N.clip.offset(letters, lip);
+    const shapes = N.readDxf(dxf({ entities: [lwpoly('PART', [[0, 0], [100, 0], [100, 80], [0, 80]], true), ...outline.map((o) => lwpoly('POCKET', o, true)), ...letters.map((l) => lwpoly('LETTERS', l, true))] })).shapes;
+    const { p } = run(shapes, (j) => ({ ...N.defaultJob(N.analyze2d(shapes), 12), layers: { POCKET: { cut: 'pocket', depth: 10 }, LETTERS: { cut: 'outside' } } }));
+    const op = p.ops.find((o) => o.kind === 'pocket');
+    // The links it lifts for: fast moves across, under the clearance plane (which is 3 mm over the stock)
+    let prev = null;
+    const across = op.moves.filter((m) => { const r = prev && m.r && Math.hypot(m.x - prev.x, m.y - prev.y) > 1e-6 && m.z < 12 + 3 - 1e-6 ? m : null; prev = m; return r; });
+    assert.ok(across.length >= 2, `lip ${lip}: ${across.length} lifted links`);
+    for (const m of across) assert.ok(m.z >= 12 + 1 - 1e-6, `lip ${lip}: a fast move across at Z${m.z.toFixed(2)}, in the letters`);
+    assert.equal(N.simulate(p, 0.25).collisions.length, 0, `lip ${lip}`);
+  }
+});
